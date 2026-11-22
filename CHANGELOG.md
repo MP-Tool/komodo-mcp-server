@@ -186,6 +186,10 @@ with authentication switched off behave as in 1.5.0.
 - **The Docker examples for Claude Desktop and VS Code in the README work.** They left out
   `MCP_TRANSPORT=stdio`, so the container started its HTTP server and the client got no answers.
   The full guides under `examples/` were already right.
+- **The builder list shows every builder on Komodo Core 2.3 and later.** 1.5.0 fixed this for the
+  other lists ([#174](https://github.com/MP-Tool/komodo-mcp-server/issues/174)), but
+  `komodo_builder_list` still stopped after Core's first page and reported that page as the total.
+  Fixed by **ka0n** in [#254](https://github.com/MP-Tool/komodo-mcp-server/pull/254) - thank you!
 
 ### Dependencies
 

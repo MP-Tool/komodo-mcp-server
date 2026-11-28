@@ -25,6 +25,7 @@ import {
   optionalBooleanFromEnv,
   caseInsensitiveEnum,
   ConfigurationError,
+  registerEnvVariables,
 } from "mcp-server-framework";
 
 // ============================================================================
@@ -364,14 +365,24 @@ type RedactionFileConfig = z.infer<typeof redactionConfigFileSchema>;
 type ResourcesFileConfig = z.infer<typeof resourcesConfigFileSchema>;
 
 /**
- * Register all app config-file sections with the framework.
+ * Register all app config-file sections, and the app's own variable names, with the framework.
+ *
+ * `[tools]` and `[redaction]` are protective: they limit which tools exist and what is masked.
+ * A config file found in the working directory that is invalid is normally ignored — it may belong
+ * to another program —, but one that sets either of them stops the start, as ignoring it would
+ * quietly lift the limit. `[komodo]` and `[resources]` only tune: without them the server reaches
+ * no Komodo, or keeps resources for the default time, and is no less protected.
+ *
+ * The variable names make the framework's start-up check know them, so that only names nothing
+ * reads are reported as mistyped.
  *
  * Must be called **before** config initialization (the first `getFrameworkConfig()` /
  * `createServer()`), then {@link resolveKomodoConfig} merges the parsed sections into `config`.
  */
 export function registerKomodoConfigSection(): void {
   registerConfigSection("komodo", komodoConfigFileSchema);
-  registerConfigSection("tools", toolsConfigFileSchema);
-  registerConfigSection("redaction", redactionConfigFileSchema);
+  registerConfigSection("tools", toolsConfigFileSchema, { protective: true });
+  registerConfigSection("redaction", redactionConfigFileSchema, { protective: true });
   registerConfigSection("resources", resourcesConfigFileSchema);
+  registerEnvVariables(Object.keys(appEnvSchema.shape));
 }

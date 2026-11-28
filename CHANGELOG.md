@@ -17,7 +17,9 @@ with authentication switched off behave as in 1.5.0.
 > - **Node.js 22.23.4 or newer is required** (or 24.22.1+ / 26.12.1+). Older Node.js releases have a
 >   security flaw (Node2Shell, CVE-2026-111497). The Docker image already uses the newest Node.js 22.
 > - **Settings are checked strictly.** A config file with an unknown section or key is invalid. If you
->   set it with `MCP_CONFIG_FILE_PATH`, the server does not start and lists every problem. Yes/no
+>   set it with `MCP_CONFIG_FILE_PATH`, the server does not start and lists every problem. A file found
+>   in the working directory stops the start too when it has `[tools]`, `[redaction]`, `[auth]`,
+>   `[security]` or the audit log settings; `MCP_CONFIG_DISCOVERY=false` turns that search off. Yes/no
 >   settings only accept `true`/`false`, `1`/`0`, `yes`/`no` or `on`/`off`. See
 >   [Strict Checking](config/README.md#strict-checking).
 > - **One signed-in user can have at most 50 sessions at a time**; more are refused. If many clients
@@ -64,6 +66,12 @@ with authentication switched off behave as in 1.5.0.
   CPU, memory, network and disk usage and its process count whenever Komodo has collected them - no
   extra calls, no extra permissions. Requested in [#201](https://github.com/MP-Tool/komodo-mcp-server/issues/201), contributed
   by **htazq** in [#227](https://github.com/MP-Tool/komodo-mcp-server/pull/227) - thank you!
+- **Mistyped variable names are reported.** An `MCP_` variable the server does not know is named at
+  start-up, with the setting you probably meant: `MCP_TOOLS_EXCLUDED_TOOL` → `MCP_TOOLS_EXCLUDED_TOOLS`.
+  The server still starts, since other programs may use the same prefix.
+- **`MCP_CONFIG_DISCOVERY=false`** stops the search for a config file in the working directory - for an
+  agent or a gateway that starts the server where its own `config.yaml` lies
+  ([#191](https://github.com/MP-Tool/komodo-mcp-server/issues/191)).
 
 ### Changed
 
@@ -127,6 +135,11 @@ with authentication switched off behave as in 1.5.0.
   masked in every other part as well.
 - **The audit log no longer loses records.** Rotation used to delete the oldest file, so a flood of
   rejected requests could push older records out.
+- **A broken config file can no longer lift the tool filter or the redaction rules.** A config file
+  found in the working directory is ignored when it is invalid, since it may belong to another program.
+  One with `[tools]` or `[redaction]` now stops the start instead, as one with `[auth]` already did:
+  ignoring it offered every tool again, or masked less. If such a file belongs to another program, set
+  `MCP_CONFIG_DISCOVERY=false`.
 
 ### Fixed
 

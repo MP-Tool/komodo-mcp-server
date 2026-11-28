@@ -56,6 +56,8 @@ config.toml -> config.yaml -> config.yml -> config.json
 
 The **first file found** is used. If none is found, the server runs with environment variables and defaults only.
 
+To turn the search off, set `MCP_CONFIG_DISCOVERY=false` - useful when an agent or a gateway starts the server in a directory that holds its own `config.yaml`. `MCP_CONFIG_FILE_PATH` still works.
+
 ### Explicit Path
 
 Override auto-discovery by setting the config file path:
@@ -70,7 +72,10 @@ Settings are checked when the server starts, so a typo does not silently fall ba
 
 - **Unknown sections or keys make a config file invalid.**
   - A file set via `MCP_CONFIG_FILE_PATH` stops the start, and the error lists every problem.
-  - A file found automatically in the working directory is ignored instead: the problems are logged and the server starts without it. Such a file may belong to another program. A found file that contains `[auth]` or `[security]` stops the start, so a broken security setting never goes unnoticed.
+  - A file found automatically in the working directory may belong to another program, so it is ignored instead: the problems are logged and the server starts without it.
+  - A found file that contains a setting that protects the server stops the start all the same: `[auth]`, `[security]`, `[tools]`, `[redaction]`, or the audit log (`audit_file`, `audit_tool_io` in `[logging]`). Without the file the server would let more in, offer more tools, mask less or keep no audit log.
+- **Names in the tool filter must exist.** An unknown category or tool stops the start, see [Tool Surface](#tool-surface).
+- **Variable names are checked.** An `MCP_` variable the server does not know is named at start-up, with the setting you probably meant: `MCP_TOOLS_EXCLUDED_TOOL` → `MCP_TOOLS_EXCLUDED_TOOLS`. The server still starts, since other programs may use the same prefix.
 - **Yes/no settings** accept `true`/`false`, `1`/`0`, `yes`/`no` or `on`/`off`. Anything else stops the start, and an empty value counts as not set.
 - **Settings with fixed values** accept any upper or lower case: `LOG_LEVEL=INFO` works like `info`.
 

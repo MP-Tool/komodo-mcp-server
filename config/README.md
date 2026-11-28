@@ -36,6 +36,8 @@ The server follows the [12-Factor App](https://12factor.net/config) methodology.
 
 **Example:** If `LOG_LEVEL=debug` is set in `config.toml` but `LOG_LEVEL=warn` is set as an environment variable, the effective value is `warn`.
 
+This order applies to every setting, the Komodo connection and the tool filter included. Credentials follow an order of their own, see [Credential Priority](#credential-priority).
+
 ## Config File Formats
 
 The server supports three config file formats. All are functionally equivalent - choose whichever you prefer.
@@ -149,6 +151,8 @@ When credentials are available from multiple sources, the highest-priority sourc
 ```
 Environment Variable  ->  Docker Secret File (*_FILE)  ->  Config File [komodo] section
 ```
+
+A variable in a `.env` file counts as an environment variable here, so it wins over the config file - which should not hold secrets anyway.
 
 ### Docker Secrets
 

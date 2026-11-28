@@ -28,6 +28,8 @@ with authentication switched off behave as in 1.5.0.
 > - **An unknown name in the tool filter stops the start.** `MCP_TOOLS_ALLOWED_CATEGORIES`,
 >   `MCP_TOOLS_EXCLUDED_CATEGORIES` and `MCP_TOOLS_EXCLUDED_TOOLS` (or `[tools]` in the config file)
 >   accept only categories and tools that exist, in any case. Before, an unknown one was ignored.
+> - **Every setting in a `.env` file now takes effect.** Check a `.env` in the server's working
+>   directory: until now only some of its settings applied, see Fixed.
 > - **Clients sign in again once** after the upgrade (as after any restart - sessions live in memory).
 > - **Plain HTTP with a non-`localhost` `MCP_BASE_URL`:** OAuth needs HTTPS. The server now says so
 >   at startup and stops, instead of failing with an unhelpful error. Use HTTPS, or see
@@ -211,6 +213,11 @@ with authentication switched off behave as in 1.5.0.
   misspelled name in `MCP_TOOLS_EXCLUDED_TOOLS` left that tool available. An unknown category or tool
   now stops the start, and the error lists the valid categories. Found by **ka0n** in
   [#251](https://github.com/MP-Tool/komodo-mcp-server/pull/251) - thank you!
+- **Settings in a `.env` file take effect.** A `.env` file in the working directory is a documented
+  source, but only the framework's own settings were read from it: the Komodo connection, the tool
+  filter, confirmations, redaction and resource settings there did nothing, without a word. They now
+  follow the documented order, and an empty value counts as not set. A credential in `.env` counts as
+  an environment variable and wins over the config file.
 
 ### Dependencies
 

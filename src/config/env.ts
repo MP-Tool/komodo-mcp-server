@@ -1,8 +1,9 @@
 /**
  * Application Configuration
  *
- * Two kinds of settings live here, both resolvable via environment variables AND the
- * config file (env wins, then file, then default):
+ * Two kinds of settings live here, both resolvable via environment variables, the config file
+ * and a `.env` file in the working directory — the framework's order, read through its
+ * `readEnvironment()`: env wins, then file, then `.env`, then default:
  *  - **`KOMODO_*`** — the connection to Komodo Core (URL, credentials, API timeout).
  *  - **`MCP_*`** — this MCP server's own behavior that is app-specific (tool surface +
  *    destructive-action confirmation, secret redaction, ephemeral resource registry).
@@ -25,6 +26,7 @@ import {
   optionalBooleanFromEnv,
   caseInsensitiveEnum,
   ConfigurationError,
+  readEnvironment,
   registerEnvVariables,
 } from "mcp-server-framework";
 
@@ -171,15 +173,16 @@ export const appEnvSchema = z.object({
 export type AppEnvConfig = z.infer<typeof appEnvSchema>;
 
 // ============================================================================
-// Resolved Config (env > file > default)
+// Resolved Config (env > file > .env > default)
 // ============================================================================
 
 /**
- * Effective configuration. Populated env-only at import time, then re-resolved by
- * {@link resolveKomodoConfig} once the config file has loaded — mutated **in place** so
- * every importer keeps a stable reference. Read `config.MCP_*` / `config.KOMODO_*` anywhere.
+ * Effective configuration. Populated from the environment and `.env` at import time, then
+ * re-resolved by {@link resolveKomodoConfig} once the config file has loaded — mutated
+ * **in place** so every importer keeps a stable reference. Read `config.MCP_*` /
+ * `config.KOMODO_*` anywhere.
  */
-export const config: AppEnvConfig = parseAppEnv(process.env);
+export const config: AppEnvConfig = parseAppEnv(readEnvironment());
 
 /**
  * Parse the app's settings. An invalid value is reported like the framework reports its own: a
@@ -193,15 +196,15 @@ function parseAppEnv(source: Record<string, string | undefined>): AppEnvConfig {
 
 /**
  * Merge the app-specific config-file sections and re-resolve {@link config} as
- * **env > file > default**: file values become env-style string overrides that the env
- * schema parses, and `process.env` is spread last so a real env var always wins.
+ * **env > file > .env > default**: file values become env-style string overrides that the env
+ * schema parses, placed by the framework's `readEnvironment()` exactly where it places its own.
  *
  * Must be called AFTER the config file is loaded and BEFORE any consumer reads a file-backed
  * knob (`scrubOptions`, the resource registry, the tool filter in `src/server.ts`).
  */
 export function resolveKomodoConfig(): void {
   getFrameworkConfig(); // ensure the config file is loaded so getAppConfig() has section data
-  Object.assign(config, parseAppEnv({ ...fileSectionOverrides(), ...process.env }));
+  Object.assign(config, parseAppEnv(readEnvironment(fileSectionOverrides())));
 }
 
 /** Map the registered app config-file sections to env-style string overrides (only for present keys). */
@@ -269,25 +272,25 @@ function readSecretFile(filePath: string | undefined): string | undefined {
  * Read the global Komodo connection credentials at runtime.
  *
  * Sources (highest priority wins):
- * 1. Environment variables (process.env)
+ * 1. Environment variables — the process environment, then `.env` (`readEnvironment()`)
  * 2. Docker secret files (*_FILE env vars)
  * 3. Config file `[komodo]` section (via framework config system)
  *
- * Important for Docker containers where env_file variables
- * are only available after container start.
+ * Credentials keep this order of their own: a variable in `.env` is a variable here, and wins
+ * over the config file, which should not hold secrets at all. Read at each call, which matters
+ * for Docker containers where env_file variables are only available after container start.
  */
 export function getKomodoCredentials(): KomodoCredentials {
   const file = getAppConfig<KomodoFileConfig>("komodo");
+  const env = readEnvironment();
 
   return {
-    url: process.env["KOMODO_URL"] ?? file?.url,
-    username: process.env["KOMODO_USERNAME"] ?? readSecretFile(process.env["KOMODO_USERNAME_FILE"]) ?? file?.username,
-    password: process.env["KOMODO_PASSWORD"] ?? readSecretFile(process.env["KOMODO_PASSWORD_FILE"]) ?? file?.password,
-    apiKey: process.env["KOMODO_API_KEY"] ?? readSecretFile(process.env["KOMODO_API_KEY_FILE"]) ?? file?.api_key,
-    apiSecret:
-      process.env["KOMODO_API_SECRET"] ?? readSecretFile(process.env["KOMODO_API_SECRET_FILE"]) ?? file?.api_secret,
-    jwtToken:
-      process.env["KOMODO_JWT_TOKEN"] ?? readSecretFile(process.env["KOMODO_JWT_TOKEN_FILE"]) ?? file?.jwt_token,
+    url: env["KOMODO_URL"] ?? file?.url,
+    username: env["KOMODO_USERNAME"] ?? readSecretFile(env["KOMODO_USERNAME_FILE"]) ?? file?.username,
+    password: env["KOMODO_PASSWORD"] ?? readSecretFile(env["KOMODO_PASSWORD_FILE"]) ?? file?.password,
+    apiKey: env["KOMODO_API_KEY"] ?? readSecretFile(env["KOMODO_API_KEY_FILE"]) ?? file?.api_key,
+    apiSecret: env["KOMODO_API_SECRET"] ?? readSecretFile(env["KOMODO_API_SECRET_FILE"]) ?? file?.api_secret,
+    jwtToken: env["KOMODO_JWT_TOKEN"] ?? readSecretFile(env["KOMODO_JWT_TOKEN_FILE"]) ?? file?.jwt_token,
   };
 }
 

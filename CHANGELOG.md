@@ -224,6 +224,10 @@ with authentication switched off behave as in 1.5.0.
 - `mcp-server-framework` 1.2.0 → 1.3.0, which brings the sign-in changes above and Zod 4. Zod is no
   longer a dependency of its own.
 - All other dependencies updated to their latest versions.
+- OpenTelemetry 0.222.0, through the framework: with telemetry switched on, the query of a request
+  to the server reached the tracing backend as it was, signatures included (GHSA-3v2p-hm54-8qcq).
+  Telemetry is off by default.
+- `@hono/node-server` 2.1.11 and `hono` 4.13.23 (GHSA-qv5m-9pm6-hqp3, GHSA-jpvv-r467-5p4w).
 
 ### Notes
 

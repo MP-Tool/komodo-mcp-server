@@ -424,8 +424,9 @@ no terminal access) and to keep the tool list small (fewer tokens). Category val
 | `MCP_TOOLS_EXCLUDED_TOOLS` | `tools.excluded_tools` | - | Remove individual tools by name (e.g. `komodo_exec`) |
 
 These only **remove** tools (allowlist first, then the excludes) - removed tools are absent from
-`tools/list` and not callable. They never add tools or bypass authentication. An unknown category is
-ignored with a startup warning; a misspelled tool name simply has no effect.
+`tools/list` and not callable. They never add tools or bypass authentication. An unknown category or
+tool name stops the start and is named in the error, with the valid categories, so a typo cannot
+quietly leave a tool in place. Names match in any case.
 
 ## Resources
 

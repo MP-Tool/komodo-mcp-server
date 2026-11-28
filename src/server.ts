@@ -18,9 +18,10 @@ import {
   configureDynamicResourceRegistry,
   configureLoggerFromEnv,
   defineDynamicResourceTemplate,
+  globalToolRegistry,
   iconFromFile,
 } from "mcp-server-framework";
-import type { AuthOptions, ScrubToolResultsConfig, ToolDefinition } from "mcp-server-framework";
+import type { AuthOptions, ScrubToolResultsConfig } from "mcp-server-framework";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import {
@@ -32,6 +33,7 @@ import {
   resolveKomodoConfig,
   ToolScopes,
   ToolCategories,
+  buildToolFilter,
 } from "./config/index.js";
 import { configureKomodoConnections, stopKomodoConnections, resolveAuth } from "./client.js";
 import { createKomodoAuth } from "./auth/setup.js";
@@ -192,53 +194,27 @@ if (anonymousScopes && resolveAuth(startupCreds) !== null) {
 
 // Purely SUBTRACTIVE: these only remove tools from registration (absent from tools/list,
 // not callable). They never expose more and never bypass the security scope-gating above —
-// read-only anonymous mode still applies to whatever tools remain. Category values are the
-// `_meta.category` strings in config/categories.ts.
-const knownCategories = new Set<string>(Object.values(ToolCategories));
+// read-only anonymous mode still applies to whatever tools remain. A name the filter does not
+// know stops the start (see config/tool-filter.ts); the known tools are all registered by now,
+// through the side-effect import of ./tools/index.js above.
+const toolFilter = buildToolFilter(
+  {
+    allowedCategories: config.MCP_TOOLS_ALLOWED_CATEGORIES,
+    excludedCategories: config.MCP_TOOLS_EXCLUDED_CATEGORIES,
+    excludedTools: config.MCP_TOOLS_EXCLUDED_TOOLS,
+  },
+  {
+    categories: Object.values(ToolCategories),
+    tools: globalToolRegistry.getAll().map((tool) => tool.name),
+  },
+);
 
-/** Drop unknown category names (typo protection) with a clear warning, keep the valid ones. */
-function validateCategories(raw: readonly string[] | undefined, varName: string): Set<string> {
-  const set = new Set(raw);
-  const unknown = [...set].filter((c) => !knownCategories.has(c));
-  if (unknown.length > 0) {
-    logger.warn(
-      "Ignoring unknown categories in %s: %s — valid categories: %s",
-      varName,
-      unknown.join(", "),
-      [...knownCategories].join(", "),
-    );
-    for (const c of unknown) set.delete(c);
-  }
-  return set;
-}
-
-const allowedCategories = validateCategories(config.MCP_TOOLS_ALLOWED_CATEGORIES, "MCP_TOOLS_ALLOWED_CATEGORIES");
-const excludedCategories = validateCategories(config.MCP_TOOLS_EXCLUDED_CATEGORIES, "MCP_TOOLS_EXCLUDED_CATEGORIES");
-const excludedTools = new Set(config.MCP_TOOLS_EXCLUDED_TOOLS); // tool-name typos fail safe (tool simply stays)
-
-const toolFilterActive = allowedCategories.size + excludedCategories.size + excludedTools.size > 0;
-
-// Tool-name typos in MCP_TOOLS_EXCLUDED_TOOLS are harmless (nothing removed); a category
-// allowlist keeps only tools in the listed categories, then category/tool excludes remove more.
-const filterTools = toolFilterActive
-  ? (tool: ToolDefinition): boolean => {
-      const cat = tool._meta?.category as string | undefined;
-      if (allowedCategories.size > 0 && !(cat != null && allowedCategories.has(cat))) return false;
-      if (excludedTools.has(tool.name)) return false;
-      return !(cat != null && excludedCategories.has(cat));
-    }
-  : undefined;
-
-if (toolFilterActive) {
+if (toolFilter) {
   logAuditEvent({
     category: "config",
     action: "tool_surface_filtered",
     outcome: "info",
-    detail: {
-      allowedCategories: [...allowedCategories],
-      excludedCategories: [...excludedCategories],
-      excludedTools: [...excludedTools],
-    },
+    detail: { ...toolFilter.applied },
   });
 }
 
@@ -262,7 +238,7 @@ const { start } = createServer({
   ...(anonymousScopes && { anonymousScopes }),
 
   // Operator tool-surface pruning (context/token) — subtractive, never bypasses scope gating.
-  ...(filterTools && { filterTools }),
+  ...(toolFilter && { filterTools: toolFilter.keep }),
 
   ...(authConfig && { auth: authConfig }),
 

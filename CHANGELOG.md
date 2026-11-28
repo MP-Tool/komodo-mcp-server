@@ -23,6 +23,9 @@ with authentication switched off behave as in 1.5.0.
 > - **One signed-in user can have at most 50 sessions at a time**; more are refused. If many clients
 >   share one account, raise `MCP_MAX_SESSIONS_PER_PRINCIPAL`.
 > - **Audit log files are no longer deleted** by log rotation or retention. Remove old ones yourself.
+> - **An unknown name in the tool filter stops the start.** `MCP_TOOLS_ALLOWED_CATEGORIES`,
+>   `MCP_TOOLS_EXCLUDED_CATEGORIES` and `MCP_TOOLS_EXCLUDED_TOOLS` (or `[tools]` in the config file)
+>   accept only categories and tools that exist, in any case. Before, an unknown one was ignored.
 > - **Clients sign in again once** after the upgrade (as after any restart - sessions live in memory).
 > - **Plain HTTP with a non-`localhost` `MCP_BASE_URL`:** OAuth needs HTTPS. The server now says so
 >   at startup and stops, instead of failing with an unhelpful error. Use HTTPS, or see
@@ -190,6 +193,11 @@ with authentication switched off behave as in 1.5.0.
   other lists ([#174](https://github.com/MP-Tool/komodo-mcp-server/issues/174)), but
   `komodo_builder_list` still stopped after Core's first page and reported that page as the total.
   Fixed by **ka0n** in [#254](https://github.com/MP-Tool/komodo-mcp-server/pull/254) - thank you!
+- **A typo in the tool filter no longer offers every tool.** An allowlist whose categories were all
+  unknown (`MCP_TOOLS_ALLOWED_CATEGORIES=stakc`) counted as no limit, so every tool was offered, and a
+  misspelled name in `MCP_TOOLS_EXCLUDED_TOOLS` left that tool available. An unknown category or tool
+  now stops the start, and the error lists the valid categories. Found by **ka0n** in
+  [#251](https://github.com/MP-Tool/komodo-mcp-server/pull/251) - thank you!
 
 ### Dependencies
 

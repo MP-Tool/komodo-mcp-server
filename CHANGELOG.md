@@ -250,6 +250,11 @@ with authentication switched off behave as in 1.5.0.
   accepts only the localhost names - not every host -, `MCP_HELMET_HSTS` is on when the server itself
   serves HTTPS, and telemetry exports traces with `otlp` and reports its own problems at `warn`. The
   list of tool categories is complete.
+- **A secret file named in the config file is refused instead of ignored.** `[komodo]` accepted
+  `api_key_file`, `api_secret_file`, `jwt_token_file`, `username_file` and `password_file`, but never
+  read them, so the server started without that credential. Secret files are read through the
+  `KOMODO_*_FILE` environment variables, as documented; such a key in the config file now stops the
+  start.
 
 ### Dependencies
 

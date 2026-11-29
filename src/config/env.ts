@@ -298,30 +298,24 @@ export function getKomodoCredentials(): KomodoCredentials {
 // Config File Sections
 // ============================================================================
 
-/** `[komodo]` — Komodo Core connection (credentials belong in the environment, not the file). */
+/**
+ * `[komodo]` — Komodo Core connection (credentials belong in the environment, not the file). Secret
+ * files (Docker secrets) are read only through the `KOMODO_*_FILE` variables, see
+ * {@link getKomodoCredentials}, so the file has no keys for them: one would be refused, not ignored.
+ */
 const komodoConfigFileSchema = z.object({
   /** Komodo Core API URL */
   url: z.url().optional(),
   /** Username for login authentication */
   username: z.string().optional(),
-  /** Path to file containing the username (Docker secrets) */
-  username_file: z.string().optional(),
   /** Password for login authentication */
   password: z.string().optional(),
-  /** Path to file containing the password (Docker secrets) */
-  password_file: z.string().optional(),
   /** API Key for key-based authentication */
   api_key: z.string().optional(),
-  /** Path to file containing the API key (Docker secrets) */
-  api_key_file: z.string().optional(),
   /** API Secret for key-based authentication */
   api_secret: z.string().optional(),
-  /** Path to file containing the API secret (Docker secrets) */
-  api_secret_file: z.string().optional(),
   /** Pre-existing JWT token */
   jwt_token: z.string().optional(),
-  /** Path to file containing the JWT token (Docker secrets) */
-  jwt_token_file: z.string().optional(),
   /** Komodo API request timeout as duration ('30s', '1m') or milliseconds (number). Env: KOMODO_API_TIMEOUT_MS */
   api_timeout_ms: z.union([z.number().int().positive(), z.string()]).optional(),
 });

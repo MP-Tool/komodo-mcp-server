@@ -187,7 +187,7 @@ secrets:
     file: ./secrets/api_secret.txt
 ```
 
-> **Note:** Docker secret `*_FILE` variables are only supported as environment variables, not in config files.
+> **Note:** Docker secret `*_FILE` variables are only supported as environment variables, not in config files: a key such as `api_key_file` in `[komodo]` stops the start.
 
 ## MCP-Server Authentication
 

@@ -17,15 +17,17 @@
  * inline `toml` field and the fenced block in the text — so the `maskWhenSibling` /
  * `sensitivePaths` rules in `utils/redact.ts` apply and the allowlisted `is_secret` flag
  * stays a boolean. Nothing here scrubs it a second time: a second pass is what used to
- * break escaped characters in the inline export.
+ * break escaped characters in the inline export. Those rules need the export as a document,
+ * so one that does not parse as TOML is withheld rather than scrubbed as text without them.
  *
  * @module tools/toml
  */
 
 import { defineTool, structured, type ToolResultFor } from "mcp-server-framework";
+import { isStructuredDocument } from "mcp-server-framework/logger";
 import type { Types } from "komodo_client";
 import { ToolCategories, ToolScopes, config } from "../config/index.js";
-import { ValidationError } from "../errors/index.js";
+import { ApiError, ValidationError } from "../errors/index.js";
 import {
   requireClient,
   wrapApiCall,
@@ -51,6 +53,8 @@ const TOML_MIME = "application/toml";
  * Both branches are redacted alike by the framework: the offloaded one on register, by its
  * MIME type, and the inline one at the tool-result boundary, which scrubs a TOML document
  * inside a string as a document. `bytes` is the size of the export as Komodo returned it.
+ *
+ * @throws ApiError when redaction is on and the export does not parse as TOML
  */
 function buildTomlResult(
   toml: string,
@@ -59,7 +63,13 @@ function buildTomlResult(
   inlineFull: boolean | undefined,
   description: string,
 ): ToolResultFor<typeof tomlOutputSchema> {
-  const summary = { bytes: Buffer.byteLength(toml, "utf8"), secrets_masked: resolveScrubOptions() !== false };
+  const secretsMasked = resolveScrubOptions() !== false;
+  if (secretsMasked && toml && !isStructuredDocument(toml, TOML_MIME)) {
+    throw ApiError.invalidResponse(
+      "the TOML export could not be read as TOML and is withheld, because its secret values could not be masked reliably",
+    );
+  }
+  const summary = { bytes: Buffer.byteLength(toml, "utf8"), secrets_masked: secretsMasked };
   const link = toml
     ? tryRegisterResource({
         ctx: { sessionId },

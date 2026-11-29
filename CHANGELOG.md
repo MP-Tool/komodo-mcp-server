@@ -143,6 +143,10 @@ with authentication switched off behave as in 1.5.0.
   escaping, private keys as a whole block, and the rules for secret variables and alerter URLs also
   apply to the TOML file of a resource sync. A value that is masked in one part of a result is
   masked in every other part as well. Reported by **ka0n** - thank you!
+- **A TOML export that cannot be read is withheld.** Secret variables and alerter URLs in an export
+  are masked by rules that need it as a TOML document. Should Komodo return an export that does not
+  read as TOML, the tool now reports an error instead of showing it with masking that may be
+  incomplete. Found by **ka0n** - thank you!
 - **The audit log no longer loses records.** Rotation used to delete the oldest file, so a flood of
   rejected requests could push older records out.
 - **A broken config file can no longer lift the tool filter or the redaction rules.** A config file

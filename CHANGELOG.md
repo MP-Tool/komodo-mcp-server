@@ -36,6 +36,8 @@ with authentication switched off behave as in 1.5.0.
 >   directory, variables) between calls, name a terminal: `terminal: "mcp"` gives back the shared
 >   terminal on a server that calls used before. Programs started in the background (`nohup … &`)
 >   keep running after their terminal is removed.
+> - **Check a config you copied from an example in `config/`.** The examples allowed CORS from every
+>   origin, trusted a proxy on the same machine and switched HSTS off for HTTPS, see Fixed.
 > - **Clients sign in again once** after the upgrade (as after any restart - sessions live in memory).
 > - **Plain HTTP with a non-`localhost` `MCP_BASE_URL`:** OAuth needs HTTPS. The server now says so
 >   at startup and stops, instead of failing with an unhelpful error. Use HTTPS, or see
@@ -239,6 +241,11 @@ with authentication switched off behave as in 1.5.0.
   timeout or a cancellation, and a command that prints nothing still ends after five minutes.
   Reported by **DUC750** in #229 and first fixed by **ka0n** in
   [#255](https://github.com/MP-Tool/komodo-mcp-server/pull/255) - thank you!
+- **The example configs are safe to copy.** Copied as they were, they changed settings: CORS for
+  every origin, a trusted proxy, HSTS off for HTTPS, the transport - as a Docker `env_file`, the
+  `.env` example even put the container on `stdio` - and all five Komodo credentials as placeholders,
+  so a username and password you filled in lost to the placeholder API key. Every active line now
+  shows the default, everything else is commented out, and the defaults they name are the real ones.
 
 ### Dependencies
 

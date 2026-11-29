@@ -8,6 +8,10 @@
 ##
 ## All fields are optional. If omitted, the default value is used.
 ##
+## Copied as it is, this file changes no setting: every active line shows the default,
+## and the Komodo URL is a placeholder to replace. A line that starts with a single "#"
+## is a setting without a fixed default - remove the "#" to use it.
+##
 ## Priority (highest wins):
 ##   process.env -> Config File -> .env file -> Defaults
 ##
@@ -15,7 +19,7 @@
 ## Auto-discovery filenames: config.toml, config.yaml, config.yml, config.json
 ## Explicit path: MCP_CONFIG_FILE_PATH=/path/to/config.toml
 ##
-## For environment variable reference, see config/.env.example
+## For environment variable reference, see config/example.config.env
 ##
 ## You can convert this file to other formats here:
 ##   - YAML: https://it-tools.tech/toml-to-yaml
@@ -52,34 +56,39 @@
 ## Required for API connectivity.
 url = "https://komodo.example.com:9120"
 
+## Signing in to Komodo: choose ONE way - an API key and secret (recommended), a JWT, or
+## a username and password - and keep it in the environment or in a Docker secret file
+## (see below) rather than in this file. If several ways are set, the API key is used,
+## then the JWT, then username and password.
+
 ## API Key for key-based authentication (recommended over username/password).
 ## Obtain from your Komodo server configuration.
 ## Env: KOMODO_API_KEY
 ## Optional, no default.
-api_key = "api-key"
+# api_key = "api-key"
 
 ## API Secret for key-based authentication.
 ## Env: KOMODO_API_SECRET
 ## Optional, no default.
-api_secret = "api-secret"
+# api_secret = "api-secret"
 
 ## Pre-existing JWT token (e.g. from OIDC/OAuth browser login).
 ## Extract from browser: JSON.parse(localStorage.getItem("komodo-auth-tokens-v1")).tokens[0].jwt
 ## Note: JWTs expire (default 1 day). For persistent auth, prefer API key.
 ## Env: KOMODO_JWT_TOKEN
 ## Optional, no default.
-jwt_token = "jwt-token"
+# jwt_token = "jwt-token"
 
 ## Username for login authentication.
 ## Recommended: Use a dedicated user with limited permissions.
 ## Env: KOMODO_USERNAME
 ## Optional, no default.
-username = "mcp-user"
+# username = "mcp-user"
 
 ## Password for login authentication.
 ## Env: KOMODO_PASSWORD
 ## Optional, no default.
-password = "password"
+# password = "password"
 
 ## Note: Docker Secrets (*_FILE pattern) are only supported as env vars:
 ##   KOMODO_API_KEY_FILE=/run/secrets/komodo_api_key
@@ -103,13 +112,16 @@ api_timeout_ms = "30s"
 
 [transport]
 
+## The Docker image sets MCP_TRANSPORT=http and MCP_BIND_HOST=0.0.0.0. As environment
+## variables, they win over mode and host in this file.
+
 ## Transport mode for the MCP server.
 ## - "stdio"  - Single-client CLI mode (stdin/stdout). For Claude Desktop, VS Code, etc.
 ## - "http"   - Multi-client HTTP mode. Standard for network deployments.
 ## - "https"  - Multi-client HTTPS mode with TLS termination.
 ## Env: MCP_TRANSPORT
-## Default: "http"
-mode = "http"
+## Default: "stdio" (the Docker image: "http")
+# mode = "http"
 
 ## Port the HTTP/HTTPS server listens on.
 ## Env: MCP_PORT
@@ -120,12 +132,13 @@ port = 8000
 ## Use "0.0.0.0" to accept connections from all interfaces (containers, remote).
 ## Use "127.0.0.1" to only accept local connections.
 ## Env: MCP_BIND_HOST
-## Default: "127.0.0.1"
-host = "127.0.0.1"
+## Default: "127.0.0.1" (the Docker image: "0.0.0.0")
+# host = "0.0.0.0"
 
 ## Public URL behind a reverse proxy/domain — drives OAuth redirects, the login + RFC 9728
-## metadata URLs, and is trusted for DNS-rebinding. Env: MCP_BASE_URL. 
-## Default: derived from host+port.
+## metadata URLs, and is trusted for DNS-rebinding.
+## Env: MCP_BASE_URL
+## Default: derived from mode, host and port.
 # base_url = "https://mcp.example.com"
 
 ## Enable the legacy SSE transport (MCP protocol version 2024-11-05).
@@ -157,18 +170,18 @@ stateless = false
 ## Path to the TLS certificate file (PEM format).
 ## Env: MCP_TLS_CERT_PATH
 ## Required when mode = "https"
-cert_path = "/certs/server.crt"
+# cert_path = "/certs/server.crt"
 
 ## Path to the TLS private key file (PEM format).
 ## Env: MCP_TLS_KEY_PATH
 ## Required when mode = "https"
-key_path = "/certs/server.key"
+# key_path = "/certs/server.key"
 
 ## Path to the CA certificate file (PEM format).
 ## Optional - use for custom CA chains or mutual TLS.
 ## Env: MCP_TLS_CA_PATH
 ## Optional, no default.
-ca_path = "/certs/ca.crt"
+# ca_path = "/certs/ca.crt"
 
 
 ####################
@@ -183,9 +196,9 @@ ca_path = "/certs/ca.crt"
 
 ## Require clients to sign in (each user gets an isolated per-user Komodo session). When DISABLED
 ## on a network transport the server is READ-ONLY for anonymous callers. stdio is always local.
-## Env: MCP_AUTH_ENABLED. 
-## Default: true.
-enabled = true
+## Env: MCP_AUTH_ENABLED
+## Default: true
+# enabled = true
 
 ## Also accept Komodo's API-key headers (X-Api-Key / X-Api-Secret) on /mcp, for clients that
 ## can only send static headers. The request acts as the key's Komodo user. Off by default: the
@@ -233,8 +246,8 @@ rate_limit_window = "15m"
 ##   - IP/CIDR: "10.0.0.1", "172.16.0.0/12"
 ##   - Comma-separated: "loopback, 10.0.0.1"
 ## Env: MCP_TRUST_PROXY
-## Optional, no default (trust proxy disabled).
-trust_proxy = "loopback"
+## Optional, no default (no proxy is trusted).
+# trust_proxy = "loopback"
 
 ## Maximum request body size for the JSON body parser.
 ## Accepts Express size strings (e.g. "500kb", "1mb", "2mb").
@@ -242,11 +255,12 @@ trust_proxy = "loopback"
 ## Default: "1mb"
 body_size_limit = "1mb"
 
-## Allowed hosts for DNS rebinding protection.
-## When set, requests with a Host header not in this list are rejected (403).
-## Important for servers exposed to the network.
+## Host names the server answers to (DNS rebinding protection): requests with another
+## Host header are rejected (403). Needed when clients reach the server by a name other
+## than localhost, unless that name is the host of base_url, which is always allowed.
+## A list replaces the default names.
 ## Env: MCP_ALLOWED_HOSTS
-## Optional, no default (all hosts allowed).
+## Default: localhost, 127.0.0.1 and [::1], with or without the port.
 # allowed_hosts = ["mcp.example.com", "localhost"]
 
 
@@ -257,7 +271,7 @@ body_size_limit = "1mb"
 ## Use ["*"] to allow all origins (not recommended for production).
 ## Env: MCP_CORS_ORIGIN
 ## Optional, no default (CORS disabled).
-cors_origin = ["*"]
+# cors_origin = ["https://app.example.com"]
 
 ## Allow credentials (cookies, Authorization headers) in CORS requests.
 ## Only effective when cors_origin is set.
@@ -266,27 +280,29 @@ cors_origin = ["*"]
 ## Default: false
 cors_credentials = false
 
-## Enable HTTP Strict Transport Security (HSTS) header via Helmet.
-## When true, sets Strict-Transport-Security: max-age=15552000; includeSubDomains
-## (180 days). Only enable when the server is exclusively accessed over HTTPS.
+## Send the HTTP Strict Transport Security (HSTS) header via Helmet:
+## Strict-Transport-Security: max-age=15552000; includeSubDomains (180 days).
+## Browsers then reach this host over HTTPS only.
 ## Env: MCP_HELMET_HSTS
-## Default: false (typically managed by reverse proxy)
-helmet_hsts = false
+## Default: on when this server terminates TLS (mode = "https"), off otherwise -
+##   behind a reverse proxy, the proxy usually sends it.
+# helmet_hsts = true
 
-## Content Security Policy (CSP) configuration via Helmet.
-## - Omit: Helmet's default CSP applies (restrictive, suitable for API servers)
-## - "false": Disable CSP entirely
-## - Custom string: CSP directives separated by semicolons
-##   Example: "default-src 'self'; script-src 'none'; style-src 'self'"
+## Content Security Policy (CSP) header via Helmet.
+## - Omit: Helmet's default policy applies, which the sign-in pages are built for
+## - "false": send no CSP at all (weakens protection against cross-site scripting)
+## - Custom string: directives separated by semicolons. Each one replaces the default
+##   directive of the same name; the others stay. The sign-in pages need inline styles
+##   (style-src 'unsafe-inline') and form posts to this server (form-action 'self').
 ## Env: MCP_HELMET_CSP
-## Optional, no default (Helmet default CSP).
-helmet_csp = "default-src 'self'"
+## Optional, no default (Helmet's default policy).
+# helmet_csp = "frame-ancestors 'none'"
 
 ## X-Frame-Options header value via Helmet.
 ## Controls whether the server responses can be embedded in frames/iframes.
 ## - "DENY": Never allow framing (most secure, recommended)
 ## - "SAMEORIGIN": Allow framing from the same origin
-## - "false": Disable X-Frame-Options header entirely
+## To allow framing by other sites, set frame-ancestors in helmet_csp instead.
 ## Env: MCP_HELMET_FRAME_OPTIONS
 ## Default: "DENY"
 helmet_frame_options = "DENY"
@@ -299,6 +315,7 @@ helmet_frame_options = "DENY"
 ## Limit which tools clients can use: to restrict what the assistant is allowed to do
 ## (e.g. read-only, or no terminal access) and to keep the tool list small (fewer tokens).
 ## These settings only REMOVE tools - they never add tools or bypass authentication.
+## An unknown category or tool name stops the start, so a typo cannot leave a tool in place.
 
 [tools]
 
@@ -333,7 +350,8 @@ confirm_destructive = true
 confirm_fallback = "deny"
 
 ## How long to wait for a confirmation answer — duration ("30s"/"5m"/"1h") or ms.
-## Env: MCP_CONFIRM_TIMEOUT_MS. Default: "5m".
+## Env: MCP_CONFIRM_TIMEOUT_MS
+## Default: "5m"
 confirm_timeout = "5m"
 
 
@@ -357,8 +375,8 @@ confirm_timeout = "5m"
 
 ## Master switch for secret redaction of tool results and offloaded resources.
 ## Env: MCP_SECRET_SCRUB_ENABLED
-## Default: true
-enabled = true
+## Default: true - unset, it follows the framework's MCP_SCRUB_ENABLED (on by default)
+# enabled = true
 
 ## Extra key-name fragments to always redact (case-insensitive).
 ## Env: MCP_SECRET_SCRUB_KEYS
@@ -424,8 +442,8 @@ max_sessions_per_principal = 50
 ## Maximum concurrent SSE sessions (legacy transport).
 ## Must be <= max_sessions.
 ## Env: MCP_MAX_SSE_SESSIONS
-## Default: 50
-max_sse_sessions = 50
+## Default: 50, or max_sessions when that is lower
+# max_sse_sessions = 50
 
 
 #############
@@ -485,8 +503,8 @@ max_files = 3
 retention_days = 0
 
 ## Dedicated JSON-Lines audit-log file (always on; records who did what to which resource + outcome).
-## Env: LOG_AUDIT_FILE. 
-## Default: "<log dir or ./logs>/audit.log".
+## Env: LOG_AUDIT_FILE
+## Default: "<log dir or ./logs>/audit.log"
 ## The audit log is one file that the server never rotates or deletes:
 ## rotate it yourself, for example with logrotate.
 # audit_file = "/var/log/komodo-mcp/audit.log"
@@ -537,8 +555,8 @@ enabled = false
 ## Trace exporter selection.
 ## Values: "otlp", "console", "none"
 ## Env: OTEL_TRACES_EXPORTER
-## Default: "none"
-traces_exporter = "none"
+## Default: "otlp"
+# traces_exporter = "none"
 
 ## Log exporter selection.
 ## The framework has its own logging system, so OTEL log export is
@@ -551,14 +569,14 @@ logs_exporter = "none"
 ## SDK diagnostic log level for debugging OTEL internals.
 ## Values: "none", "error", "warn", "info", "debug", "verbose", "all"
 ## Env: OTEL_LOG_LEVEL
-## Optional, default: "none"
-log_level = "none"
+## Default: "warn"
+log_level = "warn"
 
-## Periodic metric export interval in milliseconds.
-## How often PeriodicExportingMetricReader pushes metrics.
+## How often metrics are pushed to the otlp or console exporter.
+## Duration ("60s", "5m") or milliseconds.
 ## Env: OTEL_METRIC_EXPORT_INTERVAL
-## Optional, no default (SDK default applies).
-metric_export_interval = 60000
+## Default: "60s" (the OpenTelemetry SDK's default)
+# metric_export_interval = "30s"
 
 ## Metric exporters to activate (comma-separated string).
 ## - "otlp":        Push metrics to OTLP endpoint

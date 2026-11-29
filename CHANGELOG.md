@@ -142,7 +142,7 @@ with authentication switched off behave as in 1.5.0.
   update results and in full `*_info` output. Such values are now masked whatever their quoting or
   escaping, private keys as a whole block, and the rules for secret variables and alerter URLs also
   apply to the TOML file of a resource sync. A value that is masked in one part of a result is
-  masked in every other part as well.
+  masked in every other part as well. Reported by **ka0n** - thank you!
 - **The audit log no longer loses records.** Rotation used to delete the oldest file, so a flood of
   rejected requests could push older records out.
 - **A broken config file can no longer lift the tool filter or the redaction rules.** A config file

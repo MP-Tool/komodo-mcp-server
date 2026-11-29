@@ -9,7 +9,7 @@
  * receive the full payload inline.
  *
  * Registered content is secret-scrubbed by the registry itself (scrub-on-
- * register, wired in `src/index.ts`); inline fallbacks pass the framework's
+ * register, wired in `src/server.ts`); inline fallbacks pass the framework's
  * tool-result boundary instead — callers never scrub here.
  *
  * @module utils/resource-link
@@ -67,7 +67,7 @@ export function tryRegisterResource(opts: RegisterResourceOptions): ResourceLink
   if (!sessionId) return null;
 
   try {
-    const { uri } = getDynamicResourceRegistry().register({
+    const { uri, size } = getDynamicResourceRegistry().register({
       sessionId,
       category: opts.category,
       mimeType: opts.mimeType,
@@ -75,11 +75,13 @@ export function tryRegisterResource(opts: RegisterResourceOptions): ResourceLink
       ttlMs: opts.ttlMs,
     });
 
+    // `size` is what the client reads: the stored content, masked on register.
     return {
       uri,
       name: opts.name,
       mimeType: opts.mimeType,
       ...(opts.description !== undefined && { description: opts.description }),
+      size,
     };
   } catch {
     return null;

@@ -6,6 +6,289 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 --------------------------------------------------------------
+## [1.5.1]
+
+The theme: **every way to connect over the network now has a way to authenticate** - including
+clients that cannot open a browser and Komodo accounts that cannot sign in with a password. Nothing
+changes unless you use one of the new options; `stdio`, the browser login and the read-only mode
+with authentication switched off behave as in 1.5.0.
+
+> **Upgrade notes**
+> - **Node.js 22.23.4 or newer is required** (or 24.22.1+ / 26.12.1+). Older Node.js releases have a
+>   security flaw (Node2Shell, CVE-2026-111497). The Docker image already uses the newest Node.js 22.
+> - **Settings are checked strictly.** A config file with an unknown section or key is invalid. If you
+>   set it with `MCP_CONFIG_FILE_PATH`, the server does not start and lists every problem. A file found
+>   in the working directory stops the start too when it has `[tools]`, `[redaction]`, `[auth]`,
+>   `[security]` or the audit log settings; `MCP_CONFIG_DISCOVERY=false` turns that search off. Yes/no
+>   settings only accept `true`/`false`, `1`/`0`, `yes`/`no` or `on`/`off`. See
+>   [Strict Checking](config/README.md#strict-checking).
+> - **One signed-in user can have at most 50 sessions at a time**; more are refused. If many clients
+>   share one account, raise `MCP_MAX_SESSIONS_PER_PRINCIPAL`.
+> - **Audit log files are no longer deleted** by log rotation or retention. Remove old ones yourself.
+> - **An unknown name in the tool filter stops the start.** `MCP_TOOLS_ALLOWED_CATEGORIES`,
+>   `MCP_TOOLS_EXCLUDED_CATEGORIES` and `MCP_TOOLS_EXCLUDED_TOOLS` (or `[tools]` in the config file)
+>   accept only categories and tools that exist, in any case. Before, an unknown one was ignored.
+> - **Every setting in a `.env` file now takes effect.** Check a `.env` in the server's working
+>   directory: until now only some of its settings applied, see Fixed.
+> - **Requests to Komodo end after `KOMODO_API_TIMEOUT_MS`** (30 s by default), refreshing a resource
+>   sync included, which pulls the sync's git repo. Raise the setting if that takes longer for you.
+> - **`komodo_exec` runs each call in a terminal of its own.** To keep a shell's state (working
+>   directory, variables) between calls, name a terminal: `terminal: "mcp"` gives back the shared
+>   terminal on a server that calls used before. Programs started in the background (`nohup … &`)
+>   keep running after their terminal is removed.
+> - **Check a config you copied from an example in `config/`.** The examples allowed CORS from every
+>   origin, trusted a proxy on the same machine and switched HSTS off for HTTPS, see Fixed.
+> - **Clients sign in again once** after the upgrade (as after any restart - sessions live in memory).
+> - **Plain HTTP with a non-`localhost` `MCP_BASE_URL`:** OAuth needs HTTPS. The server now says so
+>   at startup and stops, instead of failing with an unhelpful error. Use HTTPS, or see
+>   [Plain HTTP on private networks](config/README.md#plain-http-on-private-networks).
+
+### Added
+
+- **Sign in with a Komodo API key.** The login page has a second tab next to username/password. Use
+  it when your Komodo account signs in through SSO (OIDC, GitHub, Google), has two-factor
+  authentication, or when the client should act as a service user. When Komodo has local login
+  switched off, the password tab is hidden.
+- **Connect without a browser: OAuth client credentials.** Gateways, automation and other
+  machine-to-machine clients can request a token from `POST /token` with the standard
+  `client_credentials` grant - `client_id` is a Komodo API key, `client_secret` its secret. The
+  client acts as the Komodo user the key belongs to, with that user's permissions. No server
+  configuration needed. ([#182](https://github.com/MP-Tool/komodo-mcp-server/issues/182))
+- **API-key headers for clients that can only send fixed headers.** With
+  `MCP_AUTH_API_KEY_HEADER=true` the server also accepts Komodo's `X-Api-Key` / `X-Api-Secret`
+  headers on `/mcp`. Off by default, because the long-lived secret then travels with every request.
+- **Sessions that last.** Signed-in clients get a refresh token, so a login no longer ends after an
+  hour: a password session lasts as long as the Komodo login behind it (Komodo's `jwt_ttl`, one
+  day by default), an API-key session as long as the key is valid.
+- **The login page shows which client is signing in** and where you are sent back to.
+- **Machine clients can give a token back.** A client that got its token with OAuth client
+  credentials can now revoke it at `/revoke` before it expires, with the same credentials. Before,
+  the server announced that address but turned such clients away.
+- New guide: [examples/machine-clients](examples/machine-clients/).
+- **Sign-in from desktop apps with their own link scheme.** After sign-in, clients may now also
+  return to app links in reverse-domain form (`com.example.app:/callback`). Short schemes of a single
+  app can be allowed with `MCP_AUTH_REDIRECT_SCHEMES`. See the
+  [configuration reference](config/README.md#mcp-server-authentication).
+- **`MCP_MAX_SESSIONS_PER_PRINCIPAL`**: how many sessions one signed-in user may hold at once (default 50).
+- **The health check names the framework version** the server runs on, next to its own version - useful
+  when reporting a problem.
+- **The container list shows resource usage.** `komodo_container_list` now includes each container's
+  CPU, memory, network and disk usage and its process count whenever Komodo has collected them - no
+  extra calls, no extra permissions. Requested in [#201](https://github.com/MP-Tool/komodo-mcp-server/issues/201), contributed
+  by **htazq** in [#227](https://github.com/MP-Tool/komodo-mcp-server/pull/227) - thank you!
+- **Mistyped variable names are reported.** An `MCP_` variable the server does not know is named at
+  start-up, with the setting you probably meant: `MCP_TOOLS_EXCLUDED_TOOL` → `MCP_TOOLS_EXCLUDED_TOOLS`.
+  The server still starts, since other programs may use the same prefix.
+- **`MCP_CONFIG_DISCOVERY=false`** stops the search for a config file in the working directory - for an
+  agent or a gateway that starts the server where its own `config.yaml` lies
+  ([#191](https://github.com/MP-Tool/komodo-mcp-server/issues/191)).
+
+### Changed
+
+- The username/password login no longer forces a new sign-in every hour (see *Sessions that last*).
+- With authentication on, the server needs only `KOMODO_URL`; `KOMODO_API_KEY` / `KOMODO_API_SECRET`
+  are used for `stdio` and the read-only mode.
+- **Stopping the server lets running calls finish**, for up to a few seconds, before it closes the
+  sessions. Before, a stop cut off every call in flight.
+- **`/ready` no longer reports session counts.** Its status code and `status` text are unchanged.
+- **Create, update and delete results show the resource as a JSON block**, like the `*_info` tools,
+  and so does refreshing a resource sync. In a block the redaction reads the resource as data, so
+  secret variables and alerter URLs are masked there by the same rules as everywhere else.
+- **The audit log stays in one file.** The server no longer rotates or deletes it, so it grows until
+  you rotate it yourself, for example with logrotate; a file moved aside or deleted is created anew
+  with the next record. `LOG_MAX_FILE_SIZE` and `LOG_MAX_FILES` apply to the other log files only.
+- **Resource links tell their size.** A result that hands its content over as a resource link now
+  says how many bytes the client will read there (`size`), so a client can judge the content before
+  fetching it.
+- **The TOML export counts what the client gets.** For a linked export, `summary.bytes` is now the
+  size of the masked export the client reads, the same as the link's `size`; before, it counted the
+  export before masking. An inline export no longer reports `bytes`, since the export itself is in
+  the result. Found by **ka0n** - thank you!
+
+### Security
+
+- **No way in without a credential - unchanged, and now spelled out.** The request in #182 was a
+  switch that would let unauthenticated network callers act with the server's Komodo credentials
+  again. That is the situation advisory GHSA-gf32-w3f6-crx6 was about, so there is no such switch:
+  every new option above makes the *caller* present a credential, and the caller then gets exactly
+  what that credential is worth in Komodo. With authentication switched off the network server
+  stays read-only, whatever else is configured.
+- **The server's own Komodo credentials are only used where you put them to use:** for `stdio` and
+  for the read-only mode. A signed-in user never acts through them.
+- **Sessions belong to whoever opened them.** A session id alone is no longer enough to use a
+  session; the request has to be authenticated as the same user or client.
+- **Stricter sign-in protocol:** tokens are issued by the server itself (random, stored only as
+  digests, bound to the client and to this server), refresh tokens are rotated on every use and a
+  replayed one ends the session, authorization codes can only be redeemed by the client they were
+  issued to, and the login form only works for a sign-in the server itself started.
+- **Permission changes take effect sooner.** A session is re-checked against Komodo whenever its
+  token is refreshed: a deleted API key or a disabled user ends it, changed permissions are picked up.
+- **Guessing API keys is stopped.** An address that tries 20 different wrong keys within 15 minutes
+  is locked out until that window ends. A client that keeps sending one outdated key does not count
+  as guessing, so it does not lock out others behind the same address, and keys that worked before
+  keep working during a lockout. Input that does not look like a Komodo API key is rejected without
+  being forwarded to Komodo.
+- **One caller's failed sign-ins no longer lock everyone out.** Komodo blocks an address for a short
+  while after a few failed sign-ins. Every request the MCP server makes to Komodo is made for one of
+  its callers, so until now Komodo saw all of them under the MCP server's address: a few wrong keys
+  from anyone, or a client that kept using a deleted key, blocked every user. The server now names
+  the caller on every request to Komodo, the way a reverse proxy does (`Forwarded` and
+  `X-Forwarded-For`), so only that caller's address is blocked. If the MCP server itself runs behind
+  a reverse proxy, set `MCP_TRUST_PROXY` so it knows the real address.
+- **A blocked sign-in says so.** When Komodo turns sign-ins away for now, clients get "too many
+  attempts" (HTTP 429) with the time to wait, instead of a server error.
+- **Failed sign-ins on the login page are recorded in the audit log** (without what was typed).
+- **Sign-in pages are never stored** by the browser or a proxy in between.
+- **A token can only be revoked by the client it was issued to.**
+- **Compressed request bodies are refused** (`415`). Unpacking them was the way in for Node2Shell.
+- **Secret redaction covers more**: error messages of failed tools, secrets nested below a sensitive
+  key, and more formats in text (quoted, numeric and URL credentials).
+- **Secrets are masked however they are quoted.** A value in quotes with escaped quotes inside, in
+  triple quotes, or spread over several lines - such as a private key in an environment variable -
+  could show up partly or fully readable in tool results, most of all in the text of create and
+  update results and in full `*_info` output. Such values are now masked whatever their quoting or
+  escaping, private keys as a whole block, and the rules for secret variables and alerter URLs also
+  apply to the TOML file of a resource sync. A value that is masked in one part of a result is
+  masked in every other part as well. The fix comes with MCP Server Framework 1.3.0, see its
+  advisory GHSA-fqh4-6wx2-4c5h. Reported by **ka0n** - thank you!
+- **A TOML export that cannot be read is withheld.** Secret variables and alerter URLs in an export
+  are masked by rules that need it as a TOML document. Should Komodo return an export that does not
+  read as TOML, the tool now reports an error instead of showing it with masking that may be
+  incomplete. Found by **ka0n** - thank you!
+- **The audit log no longer loses records.** Rotation used to delete the oldest file, so a flood of
+  rejected requests could push older records out.
+- **A broken config file can no longer lift the tool filter or the redaction rules.** A config file
+  found in the working directory is ignored when it is invalid, since it may belong to another program.
+  One with `[tools]` or `[redaction]` now stops the start instead, as one with `[auth]` already did:
+  ignoring it offered every tool again, or masked less. If such a file belongs to another program, set
+  `MCP_CONFIG_DISCOVERY=false`.
+
+### Fixed
+
+- **Clients that authenticate with HTTP Basic are served everywhere.** The token endpoint accepted
+  `client_id`/`client_secret` in the `Authorization` header only for client credentials, and did
+  not announce it at all - clients that follow the announcement strictly could not connect. It is
+  now accepted for every kind of token request and announced.
+- **Refusals follow the HTTP standard.** When a client's credentials are refused at the token
+  address, the answer now always says how a client can authenticate - before, that was missing
+  unless the client had used HTTP Basic, which strict clients and proxies can stumble over. A wrong
+  password on the login page is now answered as "refused" (HTTP 403) instead of 401; the page looks
+  the same. If you watch your access log for failed sign-ins, look for 403 on `/authorize/local`.
+- **Clients that listen on the IPv6 loopback address** (`http://[::1]:...`) can sign in; they were
+  turned away before.
+- **Discovery follows the standard more closely:** the server now describes its `/mcp` endpoint
+  exactly under the address clients are told to look at (RFC 9728). Clients that connected before
+  keep working.
+- **Tools on a single resource work for non-admin users.** In 1.5.0, tools that look at or act on one
+  specific resource (info, logs, start/stop, update, ...) could refuse a signed-in Komodo user who is
+  not an admin with `requires ..., but you have undefined` - even though Komodo itself would have
+  allowed the call. Listing was not affected. Reported in [#217](https://github.com/MP-Tool/komodo-mcp-server/issues/217) and fixed by **htazq** in
+  [#226](https://github.com/MP-Tool/komodo-mcp-server/pull/226) - thank you!
+- **Permissions granted on one specific resource are honoured.** A user who may, for example, operate
+  a single deployment was turned away when the deployment was addressed by its name instead of its
+  id. Both now follow what the user is allowed to do in Komodo.
+- **A config file of another program in the working directory no longer stops the server** (#191). A
+  file found automatically that is invalid for this server is ignored, and the reasons are logged.
+- **A start that fails on its settings says why, in a few lines** (#191). Before, the error log of
+  your MCP client showed a stack trace or a raw validation dump. Now it lists each setting with its
+  problem and what to do, for example
+  `MCP_CONFIRM_FALLBACK: Invalid option: expected one of "deny"|"allow"`.
+- **Confirmation prompts reach clients without a separate event stream.** Destructive actions ask for
+  confirmation, and that question was sent where some clients never listen. It now arrives with the
+  tool call, and canceling the call also cancels the question.
+- **A session no longer expires while a call is running** or an event stream is open.
+- **Settings with fixed values accept any upper or lower case** (#191), in the environment and in the
+  config file: `LOG_LEVEL=INFO` and `MCP_CONFIRM_FALLBACK=Allow` work like `info` and `allow`.
+- **Tool descriptions pass MCP Inspector's checks.** Some tools described free-form data and values that
+  may be empty in a way that MCP Inspector warns about and that some clients (for example ones that
+  hand tools on to Gemini) may reject. They now use the form every client understands, and the full
+  resource of an `*_info` tool and the Docker data of an `*_inspect` tool are declared as objects.
+  The results themselves are unchanged.
+- **Running a resource sync is reported as a run.** `komodo_resource_sync_action` with `run` said the
+  sync was "deployed" and returned `"action": "deploy"`. It now says `run`, like the other run actions.
+- **Refreshing a resource sync works in strict clients.** `komodo_resource_sync_action` with `refresh`
+  answered with text only, although the tool promises a structured result, so strict clients refused
+  the answer (`Output validation error`). Fixed by **Shyrka973** in [#192](https://github.com/MP-Tool/komodo-mcp-server/pull/192) - thank you!
+- **Creating and deleting API keys works when the server connects to Komodo with an API key.**
+  `komodo_user_create_api_key` and `komodo_user_delete_api_key` failed in that setup. Fixed by
+  **htazq** in [#223](https://github.com/MP-Tool/komodo-mcp-server/pull/223) - thank you!
+- **The TOML export is valid TOML when shown inline** (`inline_full`). It was masked twice, and the
+  second pass could break escaped characters in quoted values, so the file no longer parsed.
+- **The TOML export says whether its secrets are masked.** Its first line always claimed secrets
+  were "masked as [[VAR]]" - not the mask actually used, and not true when redaction is switched
+  off. It now says "secret values masked", or warns that secret values are in plain text.
+- **Log messages about credentials are readable.** Secret redaction took the word "credentials" in
+  two log lines for a secret field and masked what followed: the reason when the server's own login
+  to Komodo fails, and part of the start-up line about sign-in. Both are readable now; a secret
+  inside them is still masked.
+- **The Docker examples for Claude Desktop and VS Code in the README work.** They left out
+  `MCP_TRANSPORT=stdio`, so the container started its HTTP server and the client got no answers.
+  The full guides under `examples/` were already right.
+- **The builder list shows every builder on Komodo Core 2.3 and later.** 1.5.0 fixed this for the
+  other lists ([#174](https://github.com/MP-Tool/komodo-mcp-server/issues/174)), but
+  `komodo_builder_list` still stopped after Core's first page and reported that page as the total.
+  Fixed by **ka0n** in [#254](https://github.com/MP-Tool/komodo-mcp-server/pull/254) - thank you!
+- **A typo in the tool filter no longer offers every tool.** An allowlist whose categories were all
+  unknown (`MCP_TOOLS_ALLOWED_CATEGORIES=stakc`) counted as no limit, so every tool was offered, and a
+  misspelled name in `MCP_TOOLS_EXCLUDED_TOOLS` left that tool available. An unknown category or tool
+  now stops the start, and the error lists the valid categories. Found by **ka0n** in
+  [#251](https://github.com/MP-Tool/komodo-mcp-server/pull/251) - thank you!
+- **Settings in a `.env` file take effect.** A `.env` file in the working directory is a documented
+  source, but only the framework's own settings were read from it: the Komodo connection, the tool
+  filter, confirmations, redaction and resource settings there did nothing, without a word. They now
+  follow the documented order, and an empty value counts as not set. A credential in `.env` counts as
+  an environment variable and wins over the config file.
+- **A Komodo that stops answering no longer holds the server up.** Requests to Komodo Core had no
+  time limit and kept running when their call was cancelled: a Komodo that stopped answering held the
+  tool call for good, and the server's connection check too, so it never reconnected. Every request now
+  ends after `KOMODO_API_TIMEOUT_MS` with a message that names the setting, and cancelling a call ends
+  its requests at once. What Komodo already accepted keeps running; the tool's `cancel` action stops
+  it there. Found by **ka0n** in [#256](https://github.com/MP-Tool/komodo-mcp-server/pull/256) and
+  [#257](https://github.com/MP-Tool/komodo-mcp-server/pull/257) - thank you!
+- **A command that hangs no longer blocks `komodo_exec`**
+  ([#229](https://github.com/MP-Tool/komodo-mcp-server/issues/229)). Every call ran in the same
+  terminal on a server (`mcp`), and in one shared terminal per container: a command that hung - or
+  printed nothing - blocked every later call there, and a second session could read the first one's
+  output. Each call now runs in a terminal of its own, which is removed afterwards, also after a
+  timeout or a cancellation, and a command that prints nothing still ends after five minutes.
+  Reported by **DUC750** in #229 and first fixed by **ka0n** in
+  [#255](https://github.com/MP-Tool/komodo-mcp-server/pull/255) - thank you!
+- **The example configs are safe to copy.** Copied as they were, they changed settings: CORS for
+  every origin, a trusted proxy, HSTS off for HTTPS, the transport - as a Docker `env_file`, the
+  `.env` example even put the container on `stdio` - and all five Komodo credentials as placeholders,
+  so a username and password you filled in lost to the placeholder API key. Every active line now
+  shows the default, everything else is commented out, and the defaults they name are the real ones.
+- **The configuration reference names the real defaults.** Without a value, `MCP_ALLOWED_HOSTS`
+  accepts only the localhost names - not every host -, `MCP_HELMET_HSTS` is on when the server itself
+  serves HTTPS, and telemetry exports traces with `otlp` and reports its own problems at `warn`. The
+  list of tool categories is complete.
+- **Your own Content Security Policy no longer brings a false warning.** With `MCP_HELMET_CSP` set,
+  the server warned that the login form could post anywhere. It cannot: a policy of your own changes
+  only the directives it names, so `form-action 'self'` stays unless you set form-action yourself.
+- **Security log lines name the path a request asked for.** A refused request to `/mcp`, or one for
+  another user's session, was recorded with the path `/` in the log and in the audit log.
+- **A secret file named in the config file is refused instead of ignored.** `[komodo]` accepted
+  `api_key_file`, `api_secret_file`, `jwt_token_file`, `username_file` and `password_file`, but never
+  read them, so the server started without that credential. Secret files are read through the
+  `KOMODO_*_FILE` environment variables, as documented; such a key in the config file now stops the
+  start.
+
+### Dependencies
+
+- `mcp-server-framework` 1.2.0 → 1.3.0, which brings the sign-in changes above and Zod 4. Zod is no
+  longer a dependency of its own.
+- All other dependencies updated to their latest versions.
+- OpenTelemetry 0.222.0, through the framework: with telemetry switched on, the query of a request
+  to the server reached the tracing backend as it was, signatures included (GHSA-3v2p-hm54-8qcq).
+  Telemetry is off by default.
+- `@hono/node-server` 2.1.11 and `hono` 4.13.23 (GHSA-qv5m-9pm6-hqp3, GHSA-jpvv-r467-5p4w).
+
+### Notes
+
+- Sign-ins and sessions live in the server's memory: run one instance per address, not several
+  replicas behind a load balancer.
+
+--------------------------------------------------------------
 ## [1.5.0]
 
 The main themes: **sign in with your own Komodo account**, **secure by default** over the network,

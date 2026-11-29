@@ -19,6 +19,7 @@ export { VALIDATION_LIMITS, CONTAINER_LOGS_DEFAULTS, LOG_SEARCH_DEFAULTS } from 
 
 // Tool metadata (categories + scopes)
 export { ToolCategories, type ToolCategory } from "./categories.js";
+export { buildToolFilter, type ToolFilter, type ToolFilterSettings } from "./tool-filter.js";
 export { ToolScopes, type ToolScope } from "./scopes.js";
 
 // Descriptions

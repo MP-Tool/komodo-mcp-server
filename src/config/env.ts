@@ -1,8 +1,9 @@
 /**
  * Application Configuration
  *
- * Two kinds of settings live here, both resolvable via environment variables AND the
- * config file (env wins, then file, then default):
+ * Two kinds of settings live here, both resolvable via environment variables, the config file
+ * and a `.env` file in the working directory — the framework's order, read through its
+ * `readEnvironment()`: env wins, then file, then `.env`, then default:
  *  - **`KOMODO_*`** — the connection to Komodo Core (URL, credentials, API timeout).
  *  - **`MCP_*`** — this MCP server's own behavior that is app-specific (tool surface +
  *    destructive-action confirmation, secret redaction, ephemeral resource registry).
@@ -23,6 +24,10 @@ import {
   durationSchema,
   booleanFromEnv,
   optionalBooleanFromEnv,
+  caseInsensitiveEnum,
+  ConfigurationError,
+  readEnvironment,
+  registerEnvVariables,
 } from "mcp-server-framework";
 
 // ============================================================================
@@ -45,7 +50,7 @@ export const appEnvSchema = z.object({
   // ── Komodo Core connection ────────────────────────────────────────────────
 
   /** Komodo Core API URL */
-  KOMODO_URL: z.string().url().optional(),
+  KOMODO_URL: z.url().optional(),
 
   /** Username for login authentication */
   KOMODO_USERNAME: z.string().optional(),
@@ -104,7 +109,7 @@ export const appEnvSchema = z.object({
    * What to do when the client cannot prompt (no elicitation capability or stateless mode):
    * "deny" refuses the destructive call, "allow" executes it with a warning. Default: "deny"
    */
-  MCP_CONFIRM_FALLBACK: z.enum(["deny", "allow"]).default("deny"),
+  MCP_CONFIRM_FALLBACK: caseInsensitiveEnum(["deny", "allow"]).default("deny"),
 
   /**
    * How long to wait for the user to answer a confirmation prompt before giving up.
@@ -117,7 +122,7 @@ export const appEnvSchema = z.object({
   //
   // Layered on top of the framework's generic `MCP_SCRUB_*` settings: the
   // framework provides the BASE, these Komodo keys are the EXTENSION and win.
-  // See `resolveScrubOptions()` in `src/index.ts` for the exact composition.
+  // See `resolveScrubOptions()` in `src/server.ts` for the exact composition.
 
   /**
    * Master switch for secret redaction of tool output. Applied centrally by the
@@ -168,27 +173,38 @@ export const appEnvSchema = z.object({
 export type AppEnvConfig = z.infer<typeof appEnvSchema>;
 
 // ============================================================================
-// Resolved Config (env > file > default)
+// Resolved Config (env > file > .env > default)
 // ============================================================================
 
 /**
- * Effective configuration. Populated env-only at import time, then re-resolved by
- * {@link resolveKomodoConfig} once the config file has loaded — mutated **in place** so
- * every importer keeps a stable reference. Read `config.MCP_*` / `config.KOMODO_*` anywhere.
+ * Effective configuration. Populated from the environment and `.env` at import time, then
+ * re-resolved by {@link resolveKomodoConfig} once the config file has loaded — mutated
+ * **in place** so every importer keeps a stable reference. Read `config.MCP_*` /
+ * `config.KOMODO_*` anywhere.
  */
-export const config: AppEnvConfig = appEnvSchema.parse(process.env);
+export const config: AppEnvConfig = parseAppEnv(readEnvironment());
+
+/**
+ * Parse the app's settings. An invalid value is reported like the framework reports its own: a
+ * {@link ConfigurationError} that lists every setting with its problem, not a raw `ZodError`.
+ */
+function parseAppEnv(source: Record<string, string | undefined>): AppEnvConfig {
+  const result = appEnvSchema.safeParse(source);
+  if (!result.success) throw ConfigurationError.envValidationFailed(result.error);
+  return result.data;
+}
 
 /**
  * Merge the app-specific config-file sections and re-resolve {@link config} as
- * **env > file > default**: file values become env-style string overrides that the env
- * schema parses, and `process.env` is spread last so a real env var always wins.
+ * **env > file > .env > default**: file values become env-style string overrides that the env
+ * schema parses, placed by the framework's `readEnvironment()` exactly where it places its own.
  *
  * Must be called AFTER the config file is loaded and BEFORE any consumer reads a file-backed
- * knob (`scrubOptions`, the resource registry, the tool filter in `src/index.ts`).
+ * knob (`scrubOptions`, the resource registry, the tool filter in `src/server.ts`).
  */
 export function resolveKomodoConfig(): void {
   getFrameworkConfig(); // ensure the config file is loaded so getAppConfig() has section data
-  Object.assign(config, appEnvSchema.parse({ ...fileSectionOverrides(), ...process.env }));
+  Object.assign(config, parseAppEnv(readEnvironment(fileSectionOverrides())));
 }
 
 /** Map the registered app config-file sections to env-style string overrides (only for present keys). */
@@ -256,25 +272,25 @@ function readSecretFile(filePath: string | undefined): string | undefined {
  * Read the global Komodo connection credentials at runtime.
  *
  * Sources (highest priority wins):
- * 1. Environment variables (process.env)
+ * 1. Environment variables — the process environment, then `.env` (`readEnvironment()`)
  * 2. Docker secret files (*_FILE env vars)
  * 3. Config file `[komodo]` section (via framework config system)
  *
- * Important for Docker containers where env_file variables
- * are only available after container start.
+ * Credentials keep this order of their own: a variable in `.env` is a variable here, and wins
+ * over the config file, which should not hold secrets at all. Read at each call, which matters
+ * for Docker containers where env_file variables are only available after container start.
  */
 export function getKomodoCredentials(): KomodoCredentials {
   const file = getAppConfig<KomodoFileConfig>("komodo");
+  const env = readEnvironment();
 
   return {
-    url: process.env["KOMODO_URL"] ?? file?.url,
-    username: process.env["KOMODO_USERNAME"] ?? readSecretFile(process.env["KOMODO_USERNAME_FILE"]) ?? file?.username,
-    password: process.env["KOMODO_PASSWORD"] ?? readSecretFile(process.env["KOMODO_PASSWORD_FILE"]) ?? file?.password,
-    apiKey: process.env["KOMODO_API_KEY"] ?? readSecretFile(process.env["KOMODO_API_KEY_FILE"]) ?? file?.api_key,
-    apiSecret:
-      process.env["KOMODO_API_SECRET"] ?? readSecretFile(process.env["KOMODO_API_SECRET_FILE"]) ?? file?.api_secret,
-    jwtToken:
-      process.env["KOMODO_JWT_TOKEN"] ?? readSecretFile(process.env["KOMODO_JWT_TOKEN_FILE"]) ?? file?.jwt_token,
+    url: env["KOMODO_URL"] ?? file?.url,
+    username: env["KOMODO_USERNAME"] ?? readSecretFile(env["KOMODO_USERNAME_FILE"]) ?? file?.username,
+    password: env["KOMODO_PASSWORD"] ?? readSecretFile(env["KOMODO_PASSWORD_FILE"]) ?? file?.password,
+    apiKey: env["KOMODO_API_KEY"] ?? readSecretFile(env["KOMODO_API_KEY_FILE"]) ?? file?.api_key,
+    apiSecret: env["KOMODO_API_SECRET"] ?? readSecretFile(env["KOMODO_API_SECRET_FILE"]) ?? file?.api_secret,
+    jwtToken: env["KOMODO_JWT_TOKEN"] ?? readSecretFile(env["KOMODO_JWT_TOKEN_FILE"]) ?? file?.jwt_token,
   };
 }
 
@@ -282,30 +298,24 @@ export function getKomodoCredentials(): KomodoCredentials {
 // Config File Sections
 // ============================================================================
 
-/** `[komodo]` — Komodo Core connection (credentials belong in the environment, not the file). */
+/**
+ * `[komodo]` — Komodo Core connection (credentials belong in the environment, not the file). Secret
+ * files (Docker secrets) are read only through the `KOMODO_*_FILE` variables, see
+ * {@link getKomodoCredentials}, so the file has no keys for them: one would be refused, not ignored.
+ */
 const komodoConfigFileSchema = z.object({
   /** Komodo Core API URL */
-  url: z.string().url().optional(),
+  url: z.url().optional(),
   /** Username for login authentication */
   username: z.string().optional(),
-  /** Path to file containing the username (Docker secrets) */
-  username_file: z.string().optional(),
   /** Password for login authentication */
   password: z.string().optional(),
-  /** Path to file containing the password (Docker secrets) */
-  password_file: z.string().optional(),
   /** API Key for key-based authentication */
   api_key: z.string().optional(),
-  /** Path to file containing the API key (Docker secrets) */
-  api_key_file: z.string().optional(),
   /** API Secret for key-based authentication */
   api_secret: z.string().optional(),
-  /** Path to file containing the API secret (Docker secrets) */
-  api_secret_file: z.string().optional(),
   /** Pre-existing JWT token */
   jwt_token: z.string().optional(),
-  /** Path to file containing the JWT token (Docker secrets) */
-  jwt_token_file: z.string().optional(),
   /** Komodo API request timeout as duration ('30s', '1m') or milliseconds (number). Env: KOMODO_API_TIMEOUT_MS */
   api_timeout_ms: z.union([z.number().int().positive(), z.string()]).optional(),
 });
@@ -321,7 +331,7 @@ const toolsConfigFileSchema = z.object({
   /** Require manual confirmation before destructive tools execute. Env: MCP_CONFIRM_DESTRUCTIVE */
   confirm_destructive: z.boolean().optional(),
   /** Behavior when a client cannot prompt: "deny" or "allow". Env: MCP_CONFIRM_FALLBACK */
-  confirm_fallback: z.enum(["deny", "allow"]).optional(),
+  confirm_fallback: caseInsensitiveEnum(["deny", "allow"]).optional(),
   /** How long to wait for a confirmation answer as duration ('5m', '30s') or ms. Env: MCP_CONFIRM_TIMEOUT_MS */
   confirm_timeout: z.union([z.number().int().positive(), z.string()]).optional(),
 });
@@ -352,14 +362,24 @@ type RedactionFileConfig = z.infer<typeof redactionConfigFileSchema>;
 type ResourcesFileConfig = z.infer<typeof resourcesConfigFileSchema>;
 
 /**
- * Register all app config-file sections with the framework.
+ * Register all app config-file sections, and the app's own variable names, with the framework.
+ *
+ * `[tools]` and `[redaction]` are protective: they limit which tools exist and what is masked.
+ * A config file found in the working directory that is invalid is normally ignored — it may belong
+ * to another program —, but one that sets either of them stops the start, as ignoring it would
+ * quietly lift the limit. `[komodo]` and `[resources]` only tune: without them the server reaches
+ * no Komodo, or keeps resources for the default time, and is no less protected.
+ *
+ * The variable names make the framework's start-up check know them, so that only names nothing
+ * reads are reported as mistyped.
  *
  * Must be called **before** config initialization (the first `getFrameworkConfig()` /
  * `createServer()`), then {@link resolveKomodoConfig} merges the parsed sections into `config`.
  */
 export function registerKomodoConfigSection(): void {
   registerConfigSection("komodo", komodoConfigFileSchema);
-  registerConfigSection("tools", toolsConfigFileSchema);
-  registerConfigSection("redaction", redactionConfigFileSchema);
+  registerConfigSection("tools", toolsConfigFileSchema, { protective: true });
+  registerConfigSection("redaction", redactionConfigFileSchema, { protective: true });
   registerConfigSection("resources", resourcesConfigFileSchema);
+  registerEnvVariables(Object.keys(appEnvSchema.shape));
 }

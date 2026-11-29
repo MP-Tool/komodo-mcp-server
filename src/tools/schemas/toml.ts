@@ -9,7 +9,7 @@
  * @module tools/schemas/toml
  */
 
-import { z } from "zod";
+import { z } from "mcp-server-framework";
 import { resourceLinkSchema } from "./shared.js";
 
 /**
@@ -42,7 +42,14 @@ export function splitResourceTarget(entry: string): { type: string; id: string }
 export const tomlOutputSchema = z
   .object({
     summary: z.object({
-      bytes: z.number().int().describe("Size of the exported TOML in bytes"),
+      bytes: z
+        .number()
+        .int()
+        .optional()
+        .describe(
+          "Size of the linked export as the client reads it, in bytes, with secret values masked. " +
+            "Absent when the export is inline in `toml`.",
+        ),
       secrets_masked: z
         .boolean()
         .describe(

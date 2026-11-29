@@ -24,19 +24,19 @@ export const execShellSchema = z
   .max(50, "Shell path is too long")
   .regex(/^[a-zA-Z0-9/_.-]+$/, "Shell contains invalid characters")
   .default("sh")
-  .describe(
-    "The shell to use for execution (e.g. 'sh', 'bash', '/bin/zsh'). " +
-      "For 'server' target: used as the terminal init command. Default: sh",
-  );
+  .describe("The shell the terminal runs the command in (e.g. 'sh', 'bash', '/bin/zsh'). Default: sh");
 
-/** Terminal session name on a server (used for `target: 'server'`) */
+/** A terminal on a server that keeps its state across calls (used for `target: 'server'`) */
 export const execTerminalNameSchema = z
   .string()
   .min(1, "Terminal name cannot be empty")
   .max(VALIDATION_LIMITS.MAX_RESOURCE_NAME_LENGTH, "Terminal name is too long")
   .regex(/^[a-zA-Z0-9_.-]+$/, "Terminal name contains invalid characters")
-  .default("mcp")
-  .describe("Terminal session name on the server. If it doesn't exist, it will be created. Default: mcp");
+  .optional()
+  .describe(
+    "Server only: a terminal that keeps its working directory and variables across the calls that name it; " +
+      "created if missing. Without it, the command runs in a terminal of its own that is removed afterwards.",
+  );
 
 /** Service name within a stack (used for `target: 'stack_service'`) */
 const execServiceNameSchema = z
@@ -51,7 +51,7 @@ const execServiceNameSchema = z
  *
  * Replaces `z.discriminatedUnion("target", …)` so MCP Inspector and other UI
  * clients render the form. The handler validates per-target required fields
- * at runtime via `AppErrorFactory.validation.fieldRequired`.
+ * at runtime via `ValidationError.fieldRequired`.
  *
  * - `server`        — requires `server` + `command`
  * - `container`     — requires `server` + `container` + `command`

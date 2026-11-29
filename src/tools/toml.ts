@@ -52,7 +52,8 @@ const TOML_MIME = "application/toml";
  *
  * Both branches are redacted alike by the framework: the offloaded one on register, by its
  * MIME type, and the inline one at the tool-result boundary, which scrubs a TOML document
- * inside a string as a document. `bytes` is the size of the export as Komodo returned it.
+ * inside a string as a document. `bytes` is the size of the linked export as the client reads
+ * it, masked; an inline export has none, as it is masked only after this function returns.
  *
  * @throws ApiError when redaction is on and the export does not parse as TOML
  */
@@ -69,7 +70,6 @@ function buildTomlResult(
       "the TOML export could not be read as TOML and is withheld, because its secret values could not be masked reliably",
     );
   }
-  const summary = { bytes: Buffer.byteLength(toml, "utf8"), secrets_masked: secretsMasked };
   const link = toml
     ? tryRegisterResource({
         ctx: { sessionId },
@@ -84,11 +84,13 @@ function buildTomlResult(
     : null;
 
   if (link) {
+    // The stored export, masked on register: what `resources/read` returns.
+    const summary = { ...(link.size !== undefined && { bytes: link.size }), secrets_masked: secretsMasked };
     const payload = { summary, resourceLink: link };
     return structured(payload, { text: renderTomlExport(payload), links: [link] });
   }
 
-  const payload = { summary, toml };
+  const payload = { summary: { secrets_masked: secretsMasked }, toml };
   return structured(payload, { text: renderTomlExport(payload) });
 }
 

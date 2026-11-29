@@ -1153,15 +1153,17 @@ export function renderTagInfo(payload: { tag: { name: string; color?: string; ow
 }
 
 interface TomlExportPayload {
-  readonly summary: { readonly bytes: number; readonly secrets_masked: boolean };
+  readonly summary: { readonly bytes?: number; readonly secrets_masked: boolean };
   readonly toml?: string;
   readonly resourceLink?: { readonly uri: string };
 }
+/** The header names a size only where there is one: a linked export, as the client reads it. */
 export function renderTomlExport(payload: TomlExportPayload): string {
   const { bytes, secrets_masked } = payload.summary;
+  const size = bytes === undefined ? "" : `${bytes} bytes`;
   const header = secrets_masked
-    ? `${RESPONSE_ICONS.SYNC} Exported sync TOML (${bytes} bytes, secret values masked)`
-    : `${RESPONSE_ICONS.SYNC} Exported sync TOML (${bytes} bytes) - secret redaction is off, so secret values are in plain text`;
+    ? `${RESPONSE_ICONS.SYNC} Exported sync TOML (${size ? `${size}, ` : ""}secret values masked)`
+    : `${RESPONSE_ICONS.SYNC} Exported sync TOML${size ? ` (${size})` : ""} - secret redaction is off, so secret values are in plain text`;
   if (payload.resourceLink) {
     return `${header}\n\nFull TOML available at: \`${payload.resourceLink.uri}\` (request via \`resources/read\`).`;
   }

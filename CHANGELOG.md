@@ -100,6 +100,10 @@ with authentication switched off behave as in 1.5.0.
 - **Resource links tell their size.** A result that hands its content over as a resource link now
   says how many bytes the client will read there (`size`), so a client can judge the content before
   fetching it.
+- **The TOML export counts what the client gets.** For a linked export, `summary.bytes` is now the
+  size of the masked export the client reads, the same as the link's `size`; before, it counted the
+  export before masking. An inline export no longer reports `bytes`, since the export itself is in
+  the result. Found by **ka0n** - thank you!
 
 ### Security
 

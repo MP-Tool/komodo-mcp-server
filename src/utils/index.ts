@@ -52,6 +52,7 @@ export type { ResourceCategory, ResourceLinkContext, RegisterResourceOptions } f
 
 // --- Polling ---
 export { extractUpdateId, wrapExecuteAndPoll, buildActionResult } from "./polling.js";
+export { deadline, isDeadlineReason, type Deadline } from "./deadline.js";
 export type { ActionResult } from "./polling.js";
 
 // --- Pagination (client-side cursor-based slicing) ---

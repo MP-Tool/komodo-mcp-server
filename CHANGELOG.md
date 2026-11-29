@@ -32,6 +32,10 @@ with authentication switched off behave as in 1.5.0.
 >   directory: until now only some of its settings applied, see Fixed.
 > - **Requests to Komodo end after `KOMODO_API_TIMEOUT_MS`** (30 s by default), refreshing a resource
 >   sync included, which pulls the sync's git repo. Raise the setting if that takes longer for you.
+> - **`komodo_exec` runs each call in a terminal of its own.** To keep a shell's state (working
+>   directory, variables) between calls, name a terminal: `terminal: "mcp"` gives back the shared
+>   terminal on a server that calls used before. Programs started in the background (`nohup … &`)
+>   keep running after their terminal is removed.
 > - **Clients sign in again once** after the upgrade (as after any restart - sessions live in memory).
 > - **Plain HTTP with a non-`localhost` `MCP_BASE_URL`:** OAuth needs HTTPS. The server now says so
 >   at startup and stops, instead of failing with an unhelpful error. Use HTTPS, or see
@@ -227,6 +231,14 @@ with authentication switched off behave as in 1.5.0.
   its requests at once. What Komodo already accepted keeps running; the tool's `cancel` action stops
   it there. Found by **ka0n** in [#256](https://github.com/MP-Tool/komodo-mcp-server/pull/256) and
   [#257](https://github.com/MP-Tool/komodo-mcp-server/pull/257) - thank you!
+- **A command that hangs no longer blocks `komodo_exec`**
+  ([#229](https://github.com/MP-Tool/komodo-mcp-server/issues/229)). Every call ran in the same
+  terminal on a server (`mcp`), and in one shared terminal per container: a command that hung - or
+  printed nothing - blocked every later call there, and a second session could read the first one's
+  output. Each call now runs in a terminal of its own, which is removed afterwards, also after a
+  timeout or a cancellation, and a command that prints nothing still ends after five minutes.
+  Reported by **DUC750** in #229 and first fixed by **ka0n** in
+  [#255](https://github.com/MP-Tool/komodo-mcp-server/pull/255) - thank you!
 
 ### Dependencies
 

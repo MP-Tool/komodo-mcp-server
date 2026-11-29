@@ -174,14 +174,7 @@ export interface KomodoRequestScope {
  * Komodo's API as this server uses it, sent by {@link createKomodoApi}: komodo_client's methods,
  * whose `read`, `write` and `execute` take {@link KomodoRequestOptions} besides.
  */
-export type KomodoApi = Pick<
-  KomodoClientInstance,
-  | "core_version"
-  | "execute_terminal_stream"
-  | "execute_container_terminal"
-  | "execute_deployment_terminal"
-  | "execute_stack_service_terminal"
-> & {
+export type KomodoApi = Pick<KomodoClientInstance, "core_version"> & {
   read<T extends Types.ReadRequest["type"], Req extends Extract<Types.ReadRequest, { type: T }>>(
     type: T,
     params: Req["params"],
@@ -197,6 +190,11 @@ export type KomodoApi = Pick<
     params: Req["params"],
     options?: KomodoRequestOptions,
   ): Promise<ExecuteResponses[Req["type"]]>;
+  /**
+   * A terminal command's output, line by line, Komodo's exit-code marker included. It follows
+   * `signal` alone — the caller sets the command's deadline —, and runs without the request deadline.
+   */
+  execute_terminal_stream(request: Types.ExecuteTerminalBody, signal: AbortSignal): Promise<AsyncIterable<string>>;
 };
 
 /** A request to Komodo that failed, with the `status` and `result` komodo_client reports. */
@@ -220,24 +218,6 @@ export class KomodoRequestError extends Error {
   }
 }
 
-/** What a terminal command reports its output to (komodo_client does not export the type). */
-type ExecuteCallbacks = NonNullable<Parameters<KomodoApi["execute_container_terminal"]>[1]>;
-
-/** A terminal command for one target, as the `execute_*_terminal` methods take it. */
-interface TerminalCommand {
-  readonly terminal?: string;
-  readonly command: string;
-  readonly init?: Types.InitTerminal;
-}
-
-/** The body of `/terminal/execute`, without optional fields that are not set. */
-function terminalBody(
-  target: Types.ExecuteTerminalBody["target"],
-  { terminal, command, init }: TerminalCommand,
-): Types.ExecuteTerminalBody {
-  return { target, command, ...(terminal !== undefined && { terminal }), ...(init !== undefined && { init }) };
-}
-
 /** A duration for a message: `30 s`, `200 ms`. */
 function describeDuration(ms: number): string {
   return ms % 1000 === 0 ? `${ms / 1000} s` : `${ms} ms`;
@@ -256,9 +236,6 @@ function whyRequestEnded(error: unknown, signal: AbortSignal, timeoutMs: number)
   }
   return OperationCancelledError.fromAbortSignal(signal);
 }
-
-/** The marker with which Komodo ends a terminal command's output, followed by the exit code. */
-const EXIT_CODE_MARKER = "__KOMODO_EXIT_CODE";
 
 /**
  * Komodo's API for one credential, every request sent in the name of the caller it serves.
@@ -326,8 +303,8 @@ export function createKomodoApi(
     };
 
   /** A terminal command's output, line by line. */
-  const lines = async (request: Types.ExecuteTerminalBody): Promise<AsyncIterable<string>> => {
-    const response = await post("/terminal/execute", request, scope().callerAddress);
+  const lines = async (request: Types.ExecuteTerminalBody, signal: AbortSignal): Promise<AsyncIterable<string>> => {
+    const response = await post("/terminal/execute", request, scope().callerAddress, signal);
     if (!response.body) throw new KomodoRequestError(response.status, { error: "No response body", trace: [] });
     let tail = "";
     return response.body.pipeThrough(new TextDecoderStream("utf-8")).pipeThrough(
@@ -344,18 +321,6 @@ export function createKomodoApi(
     );
   };
 
-  const terminal = async (request: Types.ExecuteTerminalBody, callbacks?: ExecuteCallbacks): Promise<void> => {
-    for await (const line of await lines(request)) {
-      if (line.startsWith(EXIT_CODE_MARKER)) {
-        await callbacks?.onFinish?.(line.split(":")[1] ?? "");
-        return;
-      }
-      await callbacks?.onLine?.(line);
-    }
-    // No exit code: the command ended early.
-    await callbacks?.onFinish?.("Early exit without code");
-  };
-
   const read = call("read") as KomodoApi["read"];
   return {
     read,
@@ -363,12 +328,6 @@ export function createKomodoApi(
     execute: call("execute") as KomodoApi["execute"],
     core_version: async () => (await read("GetVersion", {})).version,
     execute_terminal_stream: lines,
-    execute_container_terminal: ({ server, container, ...command }, callbacks) =>
-      terminal(terminalBody({ type: "Container", params: { server, container } }, command), callbacks),
-    execute_deployment_terminal: ({ deployment, ...command }, callbacks) =>
-      terminal(terminalBody({ type: "Deployment", params: { deployment } }, command), callbacks),
-    execute_stack_service_terminal: ({ stack, service, ...command }, callbacks) =>
-      terminal(terminalBody({ type: "Stack", params: { stack, service } }, command), callbacks),
   };
 }
 

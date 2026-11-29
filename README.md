@@ -41,7 +41,7 @@ Komodo MCP Server enables seamless interaction between AI assistants (like Claud
 
 ### ⚡ Reliability & Operations
 
-- **Live Progress & Cancellation** — Long-running operations (deploy, start, stop) report real-time progress. Cancel any operation mid-flight via AbortSignal.
+- **Live Progress & Cancellation** — Long-running operations (deploy, start, stop) report real-time progress. Cancelling a call stops waiting at once and ends its requests to Komodo; what Komodo already started keeps running - stop that with the tool's `cancel` action (builds, repo builds, actions). Every request to Komodo ends after `KOMODO_API_TIMEOUT_MS`.
 - **Auto-Reconnection** — Connection monitoring with automatic recovery and exponential backoff. Auth failures stop retries immediately.
 - **Health & Readiness** — Kubernetes-ready `/health` and `/ready` endpoints. `komodo_health_check` reports server version, connectivity, and auth status.
 

@@ -30,6 +30,8 @@ with authentication switched off behave as in 1.5.0.
 >   accept only categories and tools that exist, in any case. Before, an unknown one was ignored.
 > - **Every setting in a `.env` file now takes effect.** Check a `.env` in the server's working
 >   directory: until now only some of its settings applied, see Fixed.
+> - **Requests to Komodo end after `KOMODO_API_TIMEOUT_MS`** (30 s by default), refreshing a resource
+>   sync included, which pulls the sync's git repo. Raise the setting if that takes longer for you.
 > - **Clients sign in again once** after the upgrade (as after any restart - sessions live in memory).
 > - **Plain HTTP with a non-`localhost` `MCP_BASE_URL`:** OAuth needs HTTPS. The server now says so
 >   at startup and stops, instead of failing with an unhelpful error. Use HTTPS, or see
@@ -218,6 +220,13 @@ with authentication switched off behave as in 1.5.0.
   filter, confirmations, redaction and resource settings there did nothing, without a word. They now
   follow the documented order, and an empty value counts as not set. A credential in `.env` counts as
   an environment variable and wins over the config file.
+- **A Komodo that stops answering no longer holds the server up.** Requests to Komodo Core had no
+  time limit and kept running when their call was cancelled: a Komodo that stopped answering held the
+  tool call for good, and the server's connection check too, so it never reconnected. Every request now
+  ends after `KOMODO_API_TIMEOUT_MS` with a message that names the setting, and cancelling a call ends
+  its requests at once. What Komodo already accepted keeps running; the tool's `cancel` action stops
+  it there. Found by **ka0n** in [#256](https://github.com/MP-Tool/komodo-mcp-server/pull/256) and
+  [#257](https://github.com/MP-Tool/komodo-mcp-server/pull/257) - thank you!
 
 ### Dependencies
 

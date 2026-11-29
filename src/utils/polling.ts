@@ -8,6 +8,7 @@
  * @module utils/polling
  */
 
+import { setTimeout as sleep } from "node:timers/promises";
 import { Types } from "komodo_client";
 import type { ProgressReporter } from "mcp-server-framework";
 import { OperationCancelledError, getCurrentToolContext } from "mcp-server-framework";
@@ -79,12 +80,8 @@ async function pollUntilComplete(
 
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- intentional polling loop, exits via return or throw
   while (true) {
-    checkCancelled(signal, operation);
-
-    // Wait one poll interval
-    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
-
-    checkCancelled(signal, operation);
+    // Wait one poll interval; a cancellation ends the wait at once (wrapExecuteAndPoll reports it).
+    await sleep(POLL_INTERVAL_MS, undefined, signal && { signal });
 
     const elapsed = Date.now() - startTime;
 
@@ -150,9 +147,11 @@ async function pollUntilComplete(
  * Executes a Komodo action and polls until the operation completes.
  *
  * Replaces the direct use of `komodo_client.execute_and_poll()` to add:
- * - Cancellation via AbortSignal (checked every poll iteration)
+ * - Cancellation via AbortSignal: it ends the wait at once. What Komodo already accepted keeps
+ *   running — stopping it is the tool's `cancel` action, where Komodo has one.
  * - Progress reporting to the MCP client
- * - Maximum timeout enforcement
+ * - Maximum timeout enforcement; each status request ends within `KOMODO_API_TIMEOUT_MS` on its
+ *   own, so a Komodo that stops answering cannot hold the wait past it
  *
  * For instant operations (status already `Complete` after `execute()`),
  * the polling loop is skipped entirely.

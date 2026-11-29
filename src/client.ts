@@ -9,8 +9,20 @@
  */
 
 import { isIPv6 } from "node:net";
-import type { KomodoClient as KomodoClientFactory, Types } from "komodo_client";
-import { currentCaller, logger as baseLogger, TooManyAttemptsError } from "mcp-server-framework";
+import type {
+  KomodoClient as KomodoClientFactory,
+  ExecuteResponses,
+  ReadResponses,
+  Types,
+  WriteResponses,
+} from "komodo_client";
+import {
+  currentCaller,
+  getCurrentToolContext,
+  logger as baseLogger,
+  OperationCancelledError,
+  TooManyAttemptsError,
+} from "mcp-server-framework";
 import {
   AuthenticationError,
   ClientNotConfiguredError,
@@ -20,6 +32,7 @@ import {
   isAuthRejection,
 } from "./errors/index.js";
 import { config, getKomodoCredentials } from "./config/index.js";
+import { deadline, isDeadlineReason } from "./utils/deadline.js";
 
 const logger = baseLogger.child({ component: "KomodoClient" });
 
@@ -139,18 +152,52 @@ async function credentialCheck(
 /** What komodo_client offers; its methods are the model for {@link KomodoApi}. */
 type KomodoClientInstance = ReturnType<typeof KomodoClientFactory>;
 
-/** Komodo's API as this server uses it — komodo_client's methods, sent by {@link createKomodoApi}. */
+/** How one request to Komodo behaves. */
+export interface KomodoRequestOptions {
+  /**
+   * Whether the request ends when the tool call it serves is cancelled — the default. `false` is
+   * for work that must finish all the same, such as removing a terminal the call created. The
+   * deadline (`KOMODO_API_TIMEOUT_MS`) applies either way.
+   */
+  readonly cancellable?: boolean | undefined;
+}
+
+/** Whom a request to Komodo serves, and when that caller stops waiting. */
+export interface KomodoRequestScope {
+  /** The caller's address (see {@link forwardingHeaders}); `undefined` outside a request. */
+  readonly callerAddress: string | undefined;
+  /** Aborts when the tool call the request serves is cancelled; `undefined` outside one. */
+  readonly signal: AbortSignal | undefined;
+}
+
+/**
+ * Komodo's API as this server uses it, sent by {@link createKomodoApi}: komodo_client's methods,
+ * whose `read`, `write` and `execute` take {@link KomodoRequestOptions} besides.
+ */
 export type KomodoApi = Pick<
   KomodoClientInstance,
-  | "read"
-  | "write"
-  | "execute"
   | "core_version"
   | "execute_terminal_stream"
   | "execute_container_terminal"
   | "execute_deployment_terminal"
   | "execute_stack_service_terminal"
->;
+> & {
+  read<T extends Types.ReadRequest["type"], Req extends Extract<Types.ReadRequest, { type: T }>>(
+    type: T,
+    params: Req["params"],
+    options?: KomodoRequestOptions,
+  ): Promise<ReadResponses[Req["type"]]>;
+  write<T extends Types.WriteRequest["type"], Req extends Extract<Types.WriteRequest, { type: T }>>(
+    type: T,
+    params: Req["params"],
+    options?: KomodoRequestOptions,
+  ): Promise<WriteResponses[Req["type"]]>;
+  execute<T extends Types.ExecuteRequest["type"], Req extends Extract<Types.ExecuteRequest, { type: T }>>(
+    type: T,
+    params: Req["params"],
+    options?: KomodoRequestOptions,
+  ): Promise<ExecuteResponses[Req["type"]]>;
+};
 
 /** A request to Komodo that failed, with the `status` and `result` komodo_client reports. */
 export class KomodoRequestError extends Error {
@@ -191,6 +238,25 @@ function terminalBody(
   return { target, command, ...(terminal !== undefined && { terminal }), ...(init !== undefined && { init }) };
 }
 
+/** A duration for a message: `30 s`, `200 ms`. */
+function describeDuration(ms: number): string {
+  return ms % 1000 === 0 ? `${ms / 1000} s` : `${ms} ms`;
+}
+
+/**
+ * Why a request ended without Komodo's answer, in the shape the tools read Komodo's errors from.
+ * A refusal Komodo sent stays as it is, even if the signal fired while its body was read. A
+ * deadline is a failure to reach Komodo (`status` 1) that names the setting; a cancellation is one.
+ */
+function whyRequestEnded(error: unknown, signal: AbortSignal, timeoutMs: number): unknown {
+  if (!signal.aborted || (error instanceof KomodoRequestError && error.status !== 1)) return error;
+  if (isDeadlineReason(signal.reason)) {
+    const reason = `Komodo did not answer within ${describeDuration(timeoutMs)} (KOMODO_API_TIMEOUT_MS)`;
+    return new KomodoRequestError(1, { error: reason, trace: [] });
+  }
+  return OperationCancelledError.fromAbortSignal(signal);
+}
+
 /** The marker with which Komodo ends a terminal command's output, followed by the exit code. */
 const EXIT_CODE_MARKER = "__KOMODO_EXIT_CODE";
 
@@ -202,16 +268,25 @@ const EXIT_CODE_MARKER = "__KOMODO_EXIT_CODE";
  * itself. Failures keep komodo_client's shape ({@link KomodoRequestError}), which is what the
  * tools read Komodo's errors from.
  *
+ * Every `read`, `write` and `execute` ends — answer and body included — within
+ * `KOMODO_API_TIMEOUT_MS`, and when the tool call it serves is cancelled. Without that, a Komodo
+ * that stopped answering held the call, and the connection monitor, forever.
+ *
  * @param url - Komodo Core base URL
  * @param credential - What every request authenticates with
- * @param callerAddress - Who the request being served is for; asked at each request
+ * @param scope - Whom the request being served is for, and its cancellation; asked at each request
  */
 export function createKomodoApi(
   url: string,
   credential: KomodoUserCredential,
-  callerAddress: () => string | undefined,
+  scope: () => KomodoRequestScope,
 ): KomodoApi {
-  const post = async (path: string, body: unknown): Promise<Response> => {
+  const post = async (
+    path: string,
+    body: unknown,
+    callerAddress: string | undefined,
+    signal?: AbortSignal,
+  ): Promise<Response> => {
     let response: Response;
     try {
       response = await fetch(`${url}${path}`, {
@@ -219,9 +294,10 @@ export function createKomodoApi(
         headers: {
           "Content-Type": "application/json",
           ...credentialHeaders(credential),
-          ...forwardingHeaders(callerAddress()),
+          ...forwardingHeaders(callerAddress),
         },
         body: JSON.stringify(body),
+        ...(signal && { signal }),
       });
     } catch (error) {
       throw new KomodoRequestError(1, { error: "Request failed with error", trace: [] }, error);
@@ -231,14 +307,27 @@ export function createKomodoApi(
     throw new KomodoRequestError(response.status, result);
   };
 
+  /** One JSON request, ended by the deadline or — unless it must outlive it — by the call's cancellation. */
   const call =
     (kind: string) =>
-    async (type: string, params: unknown): Promise<unknown> =>
-      (await post(`/${kind}/${type}`, params)).json();
+    async (type: string, params: unknown, options: KomodoRequestOptions = {}): Promise<unknown> => {
+      const { callerAddress, signal: callSignal } = scope();
+      const timeoutMs = config.KOMODO_API_TIMEOUT_MS;
+      const limit = deadline(timeoutMs);
+      const followed = options.cancellable === false ? undefined : callSignal;
+      const signal = followed ? AbortSignal.any([followed, limit.signal]) : limit.signal;
+      try {
+        return await (await post(`/${kind}/${type}`, params, callerAddress, signal)).json();
+      } catch (error) {
+        throw whyRequestEnded(error, signal, timeoutMs);
+      } finally {
+        limit.clear();
+      }
+    };
 
   /** A terminal command's output, line by line. */
   const lines = async (request: Types.ExecuteTerminalBody): Promise<AsyncIterable<string>> => {
-    const response = await post("/terminal/execute", request);
+    const response = await post("/terminal/execute", request, scope().callerAddress);
     if (!response.body) throw new KomodoRequestError(response.status, { error: "No response body", trace: [] });
     let tail = "";
     return response.body.pipeThrough(new TextDecoderStream("utf-8")).pipeThrough(
@@ -296,7 +385,10 @@ export class KomodoClient {
     this._url = url;
     this._credential = credential;
     // Each request names the caller of the MCP request it serves (none outside of one: stdio).
-    this._api = createKomodoApi(url, credential, () => currentCaller().remoteAddress);
+    this._api = createKomodoApi(url, credential, () => ({
+      callerAddress: currentCaller().remoteAddress,
+      signal: getCurrentToolContext()?.abortSignal,
+    }));
   }
 
   /** Komodo's API, sent in the name of the caller each request serves. */

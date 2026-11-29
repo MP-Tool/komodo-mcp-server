@@ -109,7 +109,7 @@ account instead, and this shared connection isn't used for them - see
 | Variable | Config Key | Default | Description |
 |----------|-----------|---------|-------------|
 | `KOMODO_URL` | `komodo.url` | - | Komodo Core server URL (required) |
-| `KOMODO_API_TIMEOUT_MS` | `komodo.api_timeout_ms` | `30s` | Komodo API request timeout (duration or ms) |
+| `KOMODO_API_TIMEOUT_MS` | `komodo.api_timeout_ms` | `30s` | How long each request to Komodo Core may take (duration or ms), refreshing a resource sync included - it pulls the sync's git repo |
 
 ### Connection Credentials
 

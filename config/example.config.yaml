@@ -89,7 +89,8 @@ komodo:
   ##   KOMODO_PASSWORD_FILE=/run/secrets/komodo_password
   ## Priority: env var > secret file > config file value
 
-  ## Komodo API request timeout.
+  ## How long each request to Komodo Core may take, refreshing a resource sync
+  ## (which pulls its git repo) included.
   ## Accepts a duration string ("30s", "1m") or milliseconds (number).
   ## Env: KOMODO_API_TIMEOUT_MS
   ## Default: "30s" (30000ms)

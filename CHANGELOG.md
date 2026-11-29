@@ -97,6 +97,9 @@ with authentication switched off behave as in 1.5.0.
 - **The audit log stays in one file.** The server no longer rotates or deletes it, so it grows until
   you rotate it yourself, for example with logrotate; a file moved aside or deleted is created anew
   with the next record. `LOG_MAX_FILE_SIZE` and `LOG_MAX_FILES` apply to the other log files only.
+- **Resource links tell their size.** A result that hands its content over as a resource link now
+  says how many bytes the client will read there (`size`), so a client can judge the content before
+  fetching it.
 
 ### Security
 

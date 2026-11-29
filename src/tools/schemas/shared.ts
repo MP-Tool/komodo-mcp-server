@@ -92,6 +92,11 @@ export const resourceLinkSchema = z
     name: z.string().describe("Human-readable resource name"),
     mimeType: z.string().optional().describe("MIME type of the linked resource"),
     description: z.string().optional().describe("Short description of the linked resource"),
+    size: z
+      .number()
+      .int()
+      .optional()
+      .describe("Size of the linked content as the client receives it, in bytes, with secret values masked"),
   })
   .describe("Reference to a server-exposed resource");
 

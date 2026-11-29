@@ -253,6 +253,8 @@ with authentication switched off behave as in 1.5.0.
 - **Your own Content Security Policy no longer brings a false warning.** With `MCP_HELMET_CSP` set,
   the server warned that the login form could post anywhere. It cannot: a policy of your own changes
   only the directives it names, so `form-action 'self'` stays unless you set form-action yourself.
+- **Security log lines name the path a request asked for.** A refused request to `/mcp`, or one for
+  another user's session, was recorded with the path `/` in the log and in the audit log.
 - **A secret file named in the config file is refused instead of ignored.** `[komodo]` accepted
   `api_key_file`, `api_secret_file`, `jwt_token_file`, `username_file` and `password_file`, but never
   read them, so the server started without that credential. Secret files are read through the

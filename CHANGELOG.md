@@ -149,7 +149,8 @@ with authentication switched off behave as in 1.5.0.
   update results and in full `*_info` output. Such values are now masked whatever their quoting or
   escaping, private keys as a whole block, and the rules for secret variables and alerter URLs also
   apply to the TOML file of a resource sync. A value that is masked in one part of a result is
-  masked in every other part as well. Reported by **ka0n** - thank you!
+  masked in every other part as well. The fix comes with MCP Server Framework 1.3.0, see its
+  advisory GHSA-fqh4-6wx2-4c5h. Reported by **ka0n** - thank you!
 - **A TOML export that cannot be read is withheld.** Secret variables and alerter URLs in an export
   are masked by rules that need it as a TOML document. Should Komodo return an export that does not
   read as TOML, the tool now reports an error instead of showing it with masking that may be

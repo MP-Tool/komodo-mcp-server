@@ -246,6 +246,10 @@ with authentication switched off behave as in 1.5.0.
   `.env` example even put the container on `stdio` - and all five Komodo credentials as placeholders,
   so a username and password you filled in lost to the placeholder API key. Every active line now
   shows the default, everything else is commented out, and the defaults they name are the real ones.
+- **The configuration reference names the real defaults.** Without a value, `MCP_ALLOWED_HOSTS`
+  accepts only the localhost names - not every host -, `MCP_HELMET_HSTS` is on when the server itself
+  serves HTTPS, and telemetry exports traces with `otlp` and reports its own problems at `warn`. The
+  list of tool categories is complete.
 
 ### Dependencies
 

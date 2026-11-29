@@ -315,9 +315,9 @@ Controls how the MCP server communicates with clients.
 
 | Variable | Config Key | Default | Description |
 |----------|-----------|---------|-------------|
-| `MCP_TRANSPORT` | `transport.mode` | `stdio` | Transport mode: `stdio`, `http`, or `https` |
+| `MCP_TRANSPORT` | `transport.mode` | `stdio` | Transport mode: `stdio`, `http`, or `https` (the Docker image sets `http`) |
 | `MCP_PORT` | `transport.port` | `8000` | HTTP/HTTPS listen port |
-| `MCP_BIND_HOST` | `transport.host` | `127.0.0.1` | Bind address (`0.0.0.0` for all interfaces) |
+| `MCP_BIND_HOST` | `transport.host` | `127.0.0.1` | Bind address (`0.0.0.0` for all interfaces; the Docker image sets `0.0.0.0`) |
 | `MCP_BASE_URL` | `transport.base_url` | *(derived)* | Public URL behind a proxy/domain (OAuth redirects, metadata URL, trusted host) |
 | `MCP_LEGACY_SSE_ENABLED` | `transport.sse_enabled` | `false` | Enable legacy SSE transport (protocol 2024-11-05) |
 | `MCP_JSON_RESPONSE` | `transport.json_response` | `false` | Prefer JSON over SSE for non-streaming responses |
@@ -349,12 +349,12 @@ Required when `MCP_TRANSPORT=https`:
 | `MCP_RATE_LIMIT_WINDOW_MS` | `security.rate_limit_window` | `15m` | Rate limit window (`"15m"`, `"1h"`, or ms) |
 | `MCP_TRUST_PROXY` | `security.trust_proxy` | - | Trust proxy setting (for reverse proxies) |
 | `MCP_BODY_SIZE_LIMIT` | `security.body_size_limit` | `1mb` | Max request body size |
-| `MCP_ALLOWED_HOSTS` | `security.allowed_hosts` | - | DNS rebinding protection (comma-separated) |
+| `MCP_ALLOWED_HOSTS` | `security.allowed_hosts` | *(localhost)* | Host names the server answers to, comma-separated (DNS rebinding protection); other `Host` headers get `403`. Unset: `localhost`, `127.0.0.1` and `[::1]`. The host of `MCP_BASE_URL` is always allowed |
 | `MCP_CORS_ORIGIN` | `security.cors_origin` | - | CORS allowed origins (comma-separated, `*` for all) |
 | `MCP_CORS_CREDENTIALS` | `security.cors_credentials` | `false` | Allow CORS credentials |
-| `MCP_HELMET_HSTS` | `security.helmet_hsts` | `false` | Enable HSTS header |
-| `MCP_HELMET_CSP` | `security.helmet_csp` | - | Content Security Policy |
-| `MCP_HELMET_FRAME_OPTIONS` | `security.helmet_frame_options` | `DENY` | X-Frame-Options header |
+| `MCP_HELMET_HSTS` | `security.helmet_hsts` | *(on with `https`)* | Send the HSTS header. Unset: on when the server itself serves HTTPS (`MCP_TRANSPORT=https`), off otherwise |
+| `MCP_HELMET_CSP` | `security.helmet_csp` | *(Helmet's policy)* | Content Security Policy directives, separated by semicolons; each replaces Helmet's directive of the same name. `false` sends no CSP |
+| `MCP_HELMET_FRAME_OPTIONS` | `security.helmet_frame_options` | `DENY` | X-Frame-Options header: `DENY` or `SAMEORIGIN` |
 
 ### Destructive-Action Confirmation
 
@@ -424,7 +424,8 @@ recognizable shape is not. Don't rely on this feature as the only line of defenc
 Limit which tools clients can use - to restrict what the assistant is allowed to do (e.g. read-only,
 no terminal access) and to keep the tool list small (fewer tokens). Category values are the
 `_meta.category` strings: `config`, `container`, `server`, `stack`, `deployment`, `build`, `repo`,
-`procedure`, `action`, `alerter`, `swarm`, `resource_sync`, `variable`, `update`, `terminal`, `user`.
+`procedure`, `action`, `alerter`, `swarm`, `resource_sync`, `variable`, `update`, `terminal`, `user`,
+`docker`, `builder`, `tag`, `toml`.
 
 | Variable | Config Key | Default | Description |
 |----------|-----------|---------|-------------|
@@ -455,7 +456,7 @@ links, fetched out-of-band via `resources/read`, so they don't bloat the tool re
 | `MCP_MAX_SESSIONS` | `session.max_sessions` | `200` | Max total concurrent sessions |
 | `MCP_MAX_SESSIONS_PER_PRINCIPAL` | `session.max_sessions_per_principal` | `50` | Max concurrent sessions of one signed-in user; more are refused with `429`. Raise it when many clients share one account |
 | `MCP_MAX_STREAMABLE_HTTP_SESSIONS` | `session.max_streamable_http_sessions` | *(`MCP_MAX_SESSIONS`)* | Max Streamable HTTP sessions |
-| `MCP_MAX_SSE_SESSIONS` | `session.max_sse_sessions` | `50` | Max legacy SSE sessions |
+| `MCP_MAX_SSE_SESSIONS` | `session.max_sse_sessions` | `50` | Max legacy SSE sessions, at most `MCP_MAX_SESSIONS` |
 
 ## Logging
 
@@ -481,11 +482,11 @@ OpenTelemetry integration for distributed tracing and metrics. Zero overhead whe
 | `OTEL_ENABLED` | `telemetry.enabled` | `false` | Master toggle for all OTEL features |
 | `OTEL_SERVICE_NAME` | `telemetry.service_name` | Server name | Service name for traces/metrics |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `telemetry.exporter_endpoint` | - | OTLP endpoint (e.g. `http://jaeger:4318`) |
-| `OTEL_TRACES_EXPORTER` | `telemetry.traces_exporter` | `none` | Trace exporter: `otlp`, `console`, `none` |
+| `OTEL_TRACES_EXPORTER` | `telemetry.traces_exporter` | `otlp` | Trace exporter: `otlp`, `console`, `none` |
 | `OTEL_LOGS_EXPORTER` | `telemetry.logs_exporter` | `none` | Log exporter: `otlp`, `console`, `none` |
 | `OTEL_METRICS_EXPORTER` | `telemetry.metrics_exporter` | `prometheus` | Metric exporter: `otlp`, `prometheus`, `console`, `none` |
-| `OTEL_METRIC_EXPORT_INTERVAL` | `telemetry.metric_export_interval` | SDK default | Metric push interval (ms) |
-| `OTEL_LOG_LEVEL` | `telemetry.log_level` | `none` | SDK diagnostic log level |
+| `OTEL_METRIC_EXPORT_INTERVAL` | `telemetry.metric_export_interval` | `60s` | How often metrics are pushed to `otlp` or `console` (duration or ms) |
+| `OTEL_LOG_LEVEL` | `telemetry.log_level` | `warn` | SDK diagnostic log level |
 
 ## Config File Sections
 

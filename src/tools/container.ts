@@ -367,7 +367,7 @@ export const containerActionTool = defineTool({
     const apiAction = CONTAINER_ACTION_API_MAP[args.action];
     const update = await wrapExecuteAndPoll(
       `${args.action}Container`,
-      () => komodo.client.execute(apiAction, { server: args.server, container: args.container }),
+      (signal) => komodo.client.execute(apiAction, { server: args.server, container: args.container }, { signal }),
       abortSignal,
       reportProgress,
     );

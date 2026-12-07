@@ -158,11 +158,15 @@ export const actionActionTool = defineTool({
     });
     const update = await wrapExecuteAndPoll(
       `${args.action} action '${args.action_id}'`,
-      () =>
-        komodo.client.execute("RunAction", {
-          action: args.action_id,
-          ...(args.args ? { args: args.args as Types.JsonObject } : {}),
-        }),
+      (signal) =>
+        komodo.client.execute(
+          "RunAction",
+          {
+            action: args.action_id,
+            ...(args.args ? { args: args.args as Types.JsonObject } : {}),
+          },
+          { signal },
+        ),
       abortSignal,
       reportProgress,
     );

@@ -159,7 +159,7 @@ export const repoActionTool = defineTool({
     const update = await wrapExecuteAndPoll(
       `${args.action} repo '${args.repo}'`,
       // @sdk-constraint — SDK execute() type uses literal-keyed unions; runtime accepts mapped string
-      () => komodo.client.execute(apiAction as "CloneRepo", { repo: args.repo }),
+      (signal) => komodo.client.execute(apiAction as "CloneRepo", { repo: args.repo }, { signal }),
       abortSignal,
       reportProgress,
     );

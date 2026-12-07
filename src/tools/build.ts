@@ -173,7 +173,7 @@ export const buildActionTool = defineTool({
     if (args.action === "run") {
       const update = await wrapExecuteAndPoll(
         `run build '${args.build}'`,
-        () => komodo.client.execute(apiAction as "RunBuild", { build: args.build }),
+        (signal) => komodo.client.execute(apiAction as "RunBuild", { build: args.build }, { signal }),
         abortSignal,
         reportProgress,
       );

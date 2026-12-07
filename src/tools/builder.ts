@@ -204,7 +204,7 @@ export const renameBuilderTool = defineTool({
     // response is Types.Update — an async operation, so poll it like a lifecycle action.
     const update = await wrapExecuteAndPoll(
       "renameBuilder",
-      () => requireClient().client.write("RenameBuilder", { id: args.builder, name: args.name }),
+      (signal) => requireClient().client.write("RenameBuilder", { id: args.builder, name: args.name }, { signal }),
       abortSignal,
       reportProgress,
     );

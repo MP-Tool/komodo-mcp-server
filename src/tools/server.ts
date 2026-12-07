@@ -289,7 +289,8 @@ export const serverActionTool = defineTool({
     const update = await wrapExecuteAndPoll(
       `${args.action} on server '${args.server}'`,
       // @sdk-constraint — SDK execute() type uses literal-keyed unions; runtime accepts mapped string
-      () => komodo.client.execute(apiAction as "PruneContainers", params as unknown as Types.PruneContainers),
+      (signal) =>
+        komodo.client.execute(apiAction as "PruneContainers", params as unknown as Types.PruneContainers, { signal }),
       abortSignal,
       reportProgress,
     );

@@ -295,7 +295,8 @@ export const swarmActionTool = defineTool({
     const update = await wrapExecuteAndPoll(
       `${args.action} on swarm '${args.swarm}'`,
       // @sdk-constraint — SDK execute() type uses literal-keyed unions; runtime accepts mapped string
-      () => komodo.client.execute(apiAction as "UpdateSwarmNode", params as unknown as Types.UpdateSwarmNode),
+      (signal) =>
+        komodo.client.execute(apiAction as "UpdateSwarmNode", params as unknown as Types.UpdateSwarmNode, { signal }),
       abortSignal,
       reportProgress,
     );

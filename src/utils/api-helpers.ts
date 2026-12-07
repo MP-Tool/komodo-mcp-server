@@ -285,8 +285,8 @@ function komodoPermissionReader(client: KomodoClient): PermissionReader {
  * @param type - Komodo resource kind, or a domain label for non-resource objects
  * @param id - Resource id or name as the caller supplied it
  */
-export function recordAffected(type: string, id: string): void {
-  getCurrentToolContext()?.recordAuditDetail({ affected: [{ type, id }] });
+export function recordAffected(type: string, id: string, resolved?: { canonicalId: string; name: string }): void {
+  getCurrentToolContext()?.recordAuditDetail({ affected: [{ type, id, ...resolved }] });
 }
 
 /**
@@ -356,12 +356,16 @@ export function requireKomodoCreatePermission(resourceType: CreatableResourceTyp
  *
  * @param target - The Komodo resource (`{ type, id }`)
  * @param required - The minimum permission level the tool needs (Read / Execute / Write)
+ * @param resolved - The supplied reference and the name observed while resolving the target ID
  */
 export async function requireKomodoPermission(
   target: Types.ResourceTarget,
   required: Types.PermissionLevel,
+  resolved?: { reference: string; name: string },
 ): Promise<void> {
-  recordAffected(target.type, target.id);
+  const resourceId = resolved?.reference ?? target.id;
+  const auditIdentity = resolved && { canonicalId: target.id, name: resolved.name };
+  recordAffected(target.type, resourceId, auditIdentity);
 
   const identity = komodoIdentity.read(getCurrentToolContext()?.auth);
   if (!identity) return; // anonymous / global mode — not per-user gated here
@@ -385,11 +389,11 @@ export async function requireKomodoPermission(
       outcome: "denied",
       requestId: currentRequestId(),
       actor: { userId: identity.komodoUserId, username: identity.username },
-      target: `${target.type}:${target.id}`,
-      detail: { required, have: level, phase: "pre-check" },
+      target: `${target.type}:${resourceId}`,
+      detail: { required, have: level, phase: "pre-check", ...auditIdentity },
     });
     throw new AuthorizationError(
-      `Insufficient Komodo permission: ${target.type} '${target.id}' requires ${required}, but you have ${level}.`,
+      `Insufficient Komodo permission: ${target.type} '${resourceId}' requires ${required}, but you have ${level}.`,
     );
   }
 }
@@ -406,6 +410,8 @@ export interface DestructiveConfirmationRequest {
   readonly resourceType: string;
   /** Resource id or name the user should recognize */
   readonly resourceId: string;
+  /** Identity observed during lookup, when the operation will use the resolved ID. */
+  readonly resolved?: { canonicalId: string; name: string };
   /** Optional extra line (e.g. the shell command, or a cascade warning) */
   readonly detail?: string | undefined;
 }
@@ -434,6 +440,7 @@ export async function requireDestructiveConfirmation(req: DestructiveConfirmatio
 
   const message = [
     `⚠️ ${capitalize(req.action)} ${req.resourceType} "${req.resourceId}"?`,
+    ...(req.resolved ? [`Resolved resource: "${req.resolved.name}" (ID: ${req.resolved.canonicalId})`] : []),
     ...(req.detail ? [req.detail] : []),
     "This action is destructive and may not be reversible.",
   ].join("\n");
@@ -458,7 +465,7 @@ export async function requireDestructiveConfirmation(req: DestructiveConfirmatio
           requestId: currentRequestId(),
           actor,
           target,
-          detail: { action: req.action, reason: "client lacks elicitation support" },
+          detail: { action: req.action, reason: "client lacks elicitation support", ...req.resolved },
         });
         return;
       }
@@ -469,7 +476,7 @@ export async function requireDestructiveConfirmation(req: DestructiveConfirmatio
         requestId: currentRequestId(),
         actor,
         target,
-        detail: { action: req.action, fallback: config.MCP_CONFIRM_FALLBACK },
+        detail: { action: req.action, fallback: config.MCP_CONFIRM_FALLBACK, ...req.resolved },
       });
       throw ConfirmationRequiredError.unavailable(req.action, req.resourceType, req.resourceId);
 
@@ -483,7 +490,7 @@ export async function requireDestructiveConfirmation(req: DestructiveConfirmatio
         requestId: currentRequestId(),
         actor,
         target,
-        detail: { action: req.action, outcome },
+        detail: { action: req.action, outcome, ...req.resolved },
       });
       throw ConfirmationRequiredError.declined(req.action, req.resourceType, req.resourceId, outcome);
   }

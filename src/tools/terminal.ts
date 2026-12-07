@@ -7,9 +7,9 @@
  *
  * Every call runs in a terminal of its own, unless it names one (server only). The terminal is
  * created first and the command then runs in it without `init`, so a request that reaches Komodo
- * late cannot bring a removed terminal back. Afterwards the terminal is removed — also after a
- * timeout, a cancellation or an error. With one shared terminal per server and per container, a
- * command that hung blocked every later call, and one session could read another's output (#229).
+ * late cannot bring a removed terminal back. Afterwards the tool attempts to remove the terminal,
+ * including after a timeout, a cancellation or an error. With one shared terminal per server and
+ * per container, a command that hung blocked every later call, and one session could read another's output (#229).
  * A named terminal keeps its working directory and variables across the calls that name it.
  *
  * Each command ends after {@link TERMINAL_TIMEOUT_MS}, or when the call is cancelled: both end the
@@ -19,16 +19,18 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { defineTool, logger as baseLogger, structured } from "mcp-server-framework";
+import { setTimeout as sleep } from "node:timers/promises";
+import { defineTool, getCurrentToolContext, logger as baseLogger, structured } from "mcp-server-framework";
 import type { ProgressReporter } from "mcp-server-framework";
 import { Types } from "komodo_client";
 import { KomodoRequestError, type KomodoApi } from "../client.js";
 import { ToolCategories, ToolScopes } from "../config/index.js";
-import { ValidationError, extractKomodoError } from "../errors/index.js";
+import { ApiError, ValidationError } from "../errors/index.js";
 import { execInputSchema, execOutputSchema } from "./schemas/index.js";
 import {
   requireClient,
   requireKomodoPermission,
+  recordAffected,
   requireDestructiveConfirmation,
   requireMinimalVersion,
   readCoreVersion,
@@ -62,6 +64,9 @@ const EXIT_CODE_PREFIX = "__KOMODO_EXIT_CODE:";
 
 /** Name prefix of the terminals the calls create for themselves. */
 const OWN_TERMINAL_PREFIX = "mcp-exec-";
+
+/** Give an unacknowledged creation or a transient deletion failure time to settle. */
+const CLEANUP_RETRY_DELAY_MS = 5_000;
 
 /**
  * Build the terminal's shell with PTY input echo disabled.
@@ -116,6 +121,7 @@ class OutputBuffer {
   private totalLength = 0;
   private truncated = false;
   private lineCount = 0;
+  private progressPending = false;
 
   /** Append a line; past {@link MAX_OUTPUT_LENGTH} the rest is counted but dropped. */
   addLine(line: string): void {
@@ -133,12 +139,18 @@ class OutputBuffer {
 
   /** Report progress to the MCP client if the line threshold is reached. */
   async reportProgress(reporter?: ProgressReporter): Promise<void> {
-    if (reporter && this.lineCount % PROGRESS_INTERVAL === 0) {
+    if (!reporter || this.progressPending || this.lineCount % PROGRESS_INTERVAL !== 0) return;
+    this.progressPending = true;
+    try {
       await reporter({
         progress: Math.min(this.lineCount, ESTIMATED_TOTAL_LINES),
         total: ESTIMATED_TOTAL_LINES,
         message: `Received ${this.lineCount} lines...`,
       });
+    } catch {
+      // Best effort: notification delivery must not interrupt execution or cleanup.
+    } finally {
+      this.progressPending = false;
     }
   }
 
@@ -196,8 +208,11 @@ async function runCommand(
     const command = echoSuppressedShell(spec.shell);
     await api.write("CreateTerminal", { target, name, command }, { cancellable: false });
   } catch (error) {
-    // Without an answer, the terminal may exist all the same.
-    if (error instanceof KomodoRequestError && error.status === 1) await removeTerminal(api, target, name);
+    // Without a definitive response, the terminal may exist. Treat server errors
+    // conservatively, including permission refusals that Core reports as HTTP 500.
+    if (!(error instanceof KomodoRequestError) || error.status === 1 || error.status === 408 || error.status >= 500) {
+      await removeTerminal(api, target, name, true);
+    }
     throw error;
   }
   try {
@@ -230,14 +245,16 @@ async function collectOutput(
   let exitCode: string | null = null;
   try {
     for await (const line of await api.execute_terminal_stream(request, signal)) {
+      signal.throwIfAborted();
       if (line.startsWith(EXIT_CODE_PREFIX)) {
         // The last valid marker counts: an echo can bring in `%d`, a command can print one.
         exitCode = parseExitCode(line.slice(EXIT_CODE_PREFIX.length)) ?? exitCode;
         continue;
       }
       buffer.addLine(line);
-      await buffer.reportProgress(reportProgress);
+      void buffer.reportProgress(reportProgress);
     }
+    signal.throwIfAborted();
     return buffer.result(exitCode);
   } catch (error) {
     checkCancelled(abortSignal, "executeTerminal");
@@ -251,14 +268,28 @@ async function collectOutput(
 
 /**
  * Remove a terminal the call created. Its own request: it runs even when the call was cancelled.
- * A failure costs the call nothing; the name in the log lets someone remove the terminal in Komodo.
+ * A failed delete gets one retry. When creation was unacknowledged, even a successful
+ * delete may have been a no-op, so retry once and record the remaining uncertainty.
+ * The delay and one extra request add bounded latency. Creation can still finish
+ * after both attempts.
  */
-async function removeTerminal(api: KomodoApi, target: TerminalTarget, terminal: string): Promise<void> {
-  try {
-    await api.write("DeleteTerminal", { target, terminal }, { cancellable: false });
-  } catch (error) {
-    logger.warn("Could not remove terminal %s (%s): %s", terminal, target.type, extractKomodoError(error));
+async function removeTerminal(
+  api: KomodoApi,
+  target: TerminalTarget,
+  terminal: string,
+  creationUncertain = false,
+): Promise<void> {
+  for (const delay of [0, CLEANUP_RETRY_DELAY_MS]) {
+    if (delay) await sleep(delay);
+    try {
+      await api.write("DeleteTerminal", { target, terminal }, { cancellable: false });
+      if (!creationUncertain) return;
+    } catch {
+      // Preserve the command or creation error if the cleanup requests also fail.
+    }
   }
+  getCurrentToolContext()?.recordAuditDetail({ effect: { terminal, target, cleanup: "unconfirmed" } });
+  logger.warn("Terminal cleanup unconfirmed for %s (%s)", terminal, target.type);
 }
 
 // ============================================================================
@@ -285,6 +316,27 @@ export const execTool = defineTool({
     requireMinimalVersion(await readCoreVersion(), KOMODO_MINIMAL_API_VERSION, "komodo_exec");
     // Shown in the confirmation prompt — keep it recognizable but bounded.
     const commandPreview = args.command.length > 200 ? `${args.command.slice(0, 200)}…` : args.command;
+    // Core can retain the supplied name at creation but looks up execution by ID.
+    const resolveResource = async (type: "Deployment" | "Stack", reference: string) => {
+      try {
+        return await wrapApiCall(
+          `resolveTerminal${type}`,
+          async () => {
+            const resource =
+              type === "Deployment"
+                ? await komodo.client.read("GetDeployment", { deployment: reference })
+                : await komodo.client.read("GetStack", { stack: reference });
+            const id = resource._id?.$oid;
+            if (!id) throw ApiError.invalidResponse(`${type} has no ID`);
+            return { canonicalId: id, name: resource.name };
+          },
+          abortSignal,
+        );
+      } catch (error) {
+        recordAffected(type, reference);
+        throw error;
+      }
+    };
     const run = (operation: string, target: TerminalTarget, terminal?: string) =>
       wrapApiCall(
         operation,
@@ -341,14 +393,22 @@ export const execTool = defineTool({
       case "deployment": {
         if (!args.deployment) throw ValidationError.fieldRequired("deployment");
         const deployment = args.deployment;
-        await requireKomodoPermission({ type: "Deployment", id: deployment }, Types.PermissionLevel.Execute);
+        const resolved = await resolveResource("Deployment", deployment);
+        await requireKomodoPermission({ type: "Deployment", id: resolved.canonicalId }, Types.PermissionLevel.Execute, {
+          reference: deployment,
+          name: resolved.name,
+        });
         await requireDestructiveConfirmation({
           action: "execute shell command in",
           resourceType: "deployment",
           resourceId: deployment,
+          resolved,
           detail: `Command: ${commandPreview}`,
         });
-        const result = await run("executeDeploymentExec", { type: "Deployment", params: { deployment } });
+        const result = await run("executeDeploymentExec", {
+          type: "Deployment",
+          params: { deployment: resolved.canonicalId },
+        });
         const payload = { target: "deployment" as const, ...common(result), deployment };
         return structured(payload, { text: renderExecResult(payload) });
       }
@@ -358,14 +418,22 @@ export const execTool = defineTool({
         if (!args.service) throw ValidationError.fieldRequired("service");
         const stack = args.stack;
         const service = args.service;
-        await requireKomodoPermission({ type: "Stack", id: stack }, Types.PermissionLevel.Execute);
+        const resolved = await resolveResource("Stack", stack);
+        await requireKomodoPermission({ type: "Stack", id: resolved.canonicalId }, Types.PermissionLevel.Execute, {
+          reference: stack,
+          name: resolved.name,
+        });
         await requireDestructiveConfirmation({
           action: "execute shell command in",
           resourceType: "stack service",
           resourceId: `${stack}/${service}`,
+          resolved,
           detail: `Command: ${commandPreview}`,
         });
-        const result = await run("executeStackServiceExec", { type: "Stack", params: { stack, service } });
+        const result = await run("executeStackServiceExec", {
+          type: "Stack",
+          params: { stack: resolved.canonicalId, service },
+        });
         const payload = { target: "stack_service" as const, ...common(result), stack, service };
         return structured(payload, { text: renderExecResult(payload) });
       }

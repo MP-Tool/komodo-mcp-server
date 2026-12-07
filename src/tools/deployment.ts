@@ -255,7 +255,7 @@ export const deploymentActionTool = defineTool({
     const apiAction = DEPLOYMENT_ACTION_API_MAP[args.action];
     const update = await wrapExecuteAndPoll(
       `${args.action} deployment`,
-      () => komodo.client.execute(apiAction, { deployment: args.deployment }),
+      (signal) => komodo.client.execute(apiAction, { deployment: args.deployment }, { signal }),
       abortSignal,
       reportProgress,
     );

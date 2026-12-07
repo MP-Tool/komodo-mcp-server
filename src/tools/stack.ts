@@ -245,7 +245,7 @@ export const stackActionTool = defineTool({
     const apiAction = STACK_ACTION_API_MAP[args.action];
     const update = await wrapExecuteAndPoll(
       `${args.action} stack`,
-      () => komodo.client.execute(apiAction, { stack: args.stack }),
+      (signal) => komodo.client.execute(apiAction, { stack: args.stack }, { signal }),
       abortSignal,
       reportProgress,
     );

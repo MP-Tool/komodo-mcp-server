@@ -166,7 +166,7 @@ export const resourceSyncActionTool = defineTool({
       });
       const update = await wrapExecuteAndPoll(
         `run resource sync '${args.resource_sync}'`,
-        () => komodo.client.execute("RunSync", { sync: args.resource_sync }),
+        (signal) => komodo.client.execute("RunSync", { sync: args.resource_sync }, { signal }),
         abortSignal,
         reportProgress,
       );

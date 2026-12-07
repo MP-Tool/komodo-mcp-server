@@ -156,7 +156,7 @@ export const procedureActionTool = defineTool({
     });
     const update = await wrapExecuteAndPoll(
       `${args.action} procedure '${args.procedure}'`,
-      () => komodo.client.execute("RunProcedure", { procedure: args.procedure }),
+      (signal) => komodo.client.execute("RunProcedure", { procedure: args.procedure }, { signal }),
       abortSignal,
       reportProgress,
     );

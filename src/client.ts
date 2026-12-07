@@ -32,7 +32,7 @@ import {
   isAuthRejection,
 } from "./errors/index.js";
 import { config, getKomodoCredentials } from "./config/index.js";
-import { deadline, isDeadlineReason } from "./utils/deadline.js";
+import { deadline } from "./utils/deadline.js";
 
 const logger = baseLogger.child({ component: "KomodoClient" });
 
@@ -160,6 +160,8 @@ export interface KomodoRequestOptions {
    * deadline (`KOMODO_API_TIMEOUT_MS`) applies either way.
    */
   readonly cancellable?: boolean | undefined;
+  /** An additional deadline or cancellation signal for this request. */
+  readonly signal?: AbortSignal | undefined;
 }
 
 /** Whom a request to Komodo serves, and when that caller stops waiting. */
@@ -228,9 +230,9 @@ function describeDuration(ms: number): string {
  * A refusal Komodo sent stays as it is, even if the signal fired while its body was read. A
  * deadline is a failure to reach Komodo (`status` 1) that names the setting; a cancellation is one.
  */
-function whyRequestEnded(error: unknown, signal: AbortSignal, timeoutMs: number): unknown {
+function whyRequestEnded(error: unknown, signal: AbortSignal, requestLimit: AbortSignal, timeoutMs: number): unknown {
   if (!signal.aborted || (error instanceof KomodoRequestError && error.status !== 1)) return error;
-  if (isDeadlineReason(signal.reason)) {
+  if (requestLimit.aborted && signal.reason === requestLimit.reason) {
     const reason = `Komodo did not answer within ${describeDuration(timeoutMs)} (KOMODO_API_TIMEOUT_MS)`;
     return new KomodoRequestError(1, { error: reason, trace: [] });
   }
@@ -291,12 +293,14 @@ export function createKomodoApi(
       const { callerAddress, signal: callSignal } = scope();
       const timeoutMs = config.KOMODO_API_TIMEOUT_MS;
       const limit = deadline(timeoutMs);
-      const followed = options.cancellable === false ? undefined : callSignal;
-      const signal = followed ? AbortSignal.any([followed, limit.signal]) : limit.signal;
+      const signals = [limit.signal];
+      if (options.cancellable !== false && callSignal) signals.push(callSignal);
+      if (options.signal) signals.push(options.signal);
+      const signal = signals.length === 1 ? limit.signal : AbortSignal.any(signals);
       try {
         return await (await post(`/${kind}/${type}`, params, callerAddress, signal)).json();
       } catch (error) {
-        throw whyRequestEnded(error, signal, timeoutMs);
+        throw whyRequestEnded(error, signal, limit.signal, timeoutMs);
       } finally {
         limit.clear();
       }

@@ -48,7 +48,7 @@ Komodo MCP Server enables seamless interaction between AI assistants (like Claud
 *Built on [mcp-server-framework](https://github.com/MP-Tool/mcp-server-framework) — a production-ready TypeScript MCP server framework with structured logging, OpenTelemetry, and session management.*
 
 
-## Available Tools (69)
+## Available Tools (88)
 
 | Category | Tools |
 |----------|-------|
